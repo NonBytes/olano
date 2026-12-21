@@ -11,6 +11,9 @@ agent quotes the path to the user.
 from __future__ import annotations
 
 import json
+import tarfile
+
+import pytest
 
 from olano.tools.fileops_tools import file_convert
 
@@ -94,6 +97,32 @@ def test_tar_members_cannot_escape_the_destination(tmp_path):
     assert not any(p.is_symlink() for p in ws.rglob("*"))
     # The entries that stay inside still land, so an ordinary archive works.
     assert (ws / "payload" / "docs" / "readme.txt").read_text(encoding="utf-8") == "hello\n"
+
+
+@pytest.mark.skipif(
+    not hasattr(tarfile, "data_filter"),
+    reason="tarfile has no data filter before 3.11.4; every link is refused there",
+)
+def test_a_link_that_stays_inside_the_archive_is_kept(tmp_path):
+    """A source tarball's own relative links are ordinary, not an escape."""
+    from olano.tools.fileops_tools import file_decompress
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    arc = _tar_with(
+        ws,
+        ("lib/real.txt", b"real\n"),
+        ("lib/current", ("symlink", "real.txt")),
+        ("lib/sneaky", ("symlink", "../../../outside.txt")),
+    )
+
+    out = file_decompress.func(archive_path=str(arc))
+
+    assert "skipped 1 unsafe archive entries" in out, out
+    kept = ws / "payload" / "lib" / "current"
+    assert kept.is_symlink(), out
+    assert kept.read_text(encoding="utf-8") == "real\n"
+    assert not (ws / "payload" / "lib" / "sneaky").exists()
 
 
 def test_a_tar_gz_unpacks_into_its_own_name_not_its_inner_suffix(tmp_path):
