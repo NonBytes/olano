@@ -17,7 +17,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=5.0.0",
-    "pytest-xdist>=3.5.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.4.0",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
@@ -65,7 +65,7 @@ dependencies = [
     # accepting that group alone silently downgrades the floor deepagents needs.
     # Raise these together with the deepagents pin, never separately.
     "deepagents==0.7.23",
-    "langchain>=1.5.2",
+    "langchain>=1.6.0",
     "langchain-core>=1.9.1",
     "langchain-community>=0.4.2",
     "langgraph>=1.2.25",
@@ -78,19 +78,19 @@ dependencies = [
     # [project.optional-dependencies] would therefore be missing on every cloud
     # deployment — so it lives here, not there. The per-provider extras below are
     # kept only as back-compat aliases.
-    "langchain-openai>=1.8.7",
-    "langchain-anthropic>=1.9.0",
+    "langchain-openai>=1.8.9",
+    "langchain-anthropic>=1.9.1",
     "langchain-ollama>=1.2.0",
     "langchain-google-genai>=4.4.0",
     "langchain-google-vertexai>=3.3.0",
     "langchain-groq>=1.2.1",
-    "langchain-mistralai>=1.2.0",
+    "langchain-mistralai>=1.2.1",
     "langchain-deepseek>=1.2.1",
     "langchain-xai>=1.4.1",
     "langchain-cohere>=0.6.0",
-    "langchain-fireworks>=1.8.0",
+    "langchain-fireworks>=1.8.1",
     "langchain-together>=0.2.0",
-    "langchain-aws>=1.10.0",
+    "langchain-aws>=1.10.3",
     "langchain-nvidia-ai-endpoints>=1.5.0",
     "langchain-perplexity>=1.5.0",
     # Moved out of optional-dependencies so cloud (DO) deploys get them too —
@@ -130,14 +130,14 @@ dependencies = [
     "langchain-chroma>=1.2.0",
     # Security floor: 6.15.0 is the fixed release for CVE-2026-71852 and
     # CVE-2026-71870, which the CI dependency-audit gate flags on 6.14.2.
-    "pypdf>=7.2.0",
+    "pypdf>=7.3.1",
     "python-docx>=1.1.0",
     "python-pptx>=1.0.0",
     "openpyxl>=3.1.0",
     # Channels
     "python-telegram-bot>=22.8",
     "discord.py>=2.3.0",
-    "slack-sdk>=3.49.0",
+    "slack-sdk>=3.51.0",
     "aiohttp>=3.9.0",
     # QR rendering for the channel-connect handshake page (pure-python, no deps)
     "segno>=1.6.0",
@@ -145,7 +145,7 @@ dependencies = [
     "aiosqlite>=0.20.0",
     # Web tools (Phase 1)
     "tavily-python>=0.8.5",
-    "firecrawl-py>=4.60.0",
+    "firecrawl-py>=4.61.0",
     # Pinned to the 1.56.x line: its bundled Chromium build (1194) matches the
     # browsers pre-baked into the managed/CI image, so the dashboard E2E suite
     # (tests/e2e, `make test-e2e`) runs without a network browser download.
@@ -159,17 +159,17 @@ dependencies = [
     "fastembed>=0.9.1",
     "numpy>=2.4.6",
     # Google services (Phase 5)
-    "google-api-python-client>=2.203.0",
+    "google-api-python-client>=2.204.1",
     "google-auth-oauthlib>=1.5.0",
     "google-auth-httplib2>=0.4.4",
     # Dashboard REST API (Phase 6)
-    "fastapi>=0.165.2",
-    "uvicorn>=0.55.0",
+    "fastapi>=0.168.0",
+    "uvicorn>=0.56.0",
     "sse-starlette>=3.7.1",
     # Utilities
     # Explicit (not just transitive): vault AES-GCM, WeCom/WeChat crypto, and
     # deployment-settings Ed25519 verification all import it directly.
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     "httpx>=0.27.0",
     "tenacity>=8.3.0",
     "watchdog>=7.1.1",
@@ -179,12 +179,12 @@ dependencies = [
     # substring (CVE-2026-71433 / GHSA-47pj-3jcm-6whg, filed against the postgres
     # package; the sqlite package shipped the same bug and the same fix in 3.1.1).
     # Both stores are used — see core/stores.py.
-    "langgraph-checkpoint-sqlite>=3.1.3",
+    "langgraph-checkpoint-sqlite>=3.2.0",
     # Postgres is the default persistence backend (concurrent writes + pooling),
     # so its packages ship in the base install. SQLite stays bundled above as the
     # opt-out backend and for the threads.db → Postgres migration reader.
-    "langgraph-checkpoint-postgres>=3.2.1",
-    "psycopg[binary,pool]>=3.3.9",
+    "langgraph-checkpoint-postgres>=3.3.0",
+    "psycopg[binary,pool]>=3.3.10",
     "yfinance>=1.8.0",
     "stripe>=17.1.0",
     "tiktoken>=0.14.0",
@@ -192,7 +192,7 @@ dependencies = [
     "notion-client>=3.1.0",
     "simple-salesforce>=1.12.11",
     "hubspot-api-client>=13.0.0",  # HubSpot CRM toolkit (HubSpotAgent)
-    "web3>=7.16.0",
+    "web3>=8.0.0",
     "tweepy>=4.17.0",      # Twitter (X) toolkits
     "facebook-business>=27.0.1",  # Meta Business SDK — Facebook + Instagram toolkits
     "alpaca-trade-api>=0.26",
@@ -201,7 +201,7 @@ dependencies = [
     "requests>=2.34.2",    # used by some optional bundles (CoinGecko, FRED, etc.)
     # Agent interoperability: outbound Agent2Agent client (olano/a2a). Base install only
     # (no grpc extra); the inbound MCP server rides the `mcp` SDK already pulled in above.
-    "a2a-sdk>=1.4.0",
+    "a2a-sdk>=1.4.1",
     # Opt-in turn tracing to an operator's Langfuse project (olano/observability).
     # Base install because a managed box has no shell to add an extra; imported
     # only when a tracing policy is active (tests/test_observability_import_deferral.py).
@@ -214,14 +214,14 @@ dependencies = [
 # `uv add "olano[groq]"` / `pip install .[xai]` commands keep resolving.
 google = ["langchain-google-genai>=4.4.0", "langchain-google-vertexai>=3.3.0"]
 groq = ["langchain-groq>=1.2.1"]
-mistral = ["langchain-mistralai>=1.2.0"]
+mistral = ["langchain-mistralai>=1.2.1"]
 deepseek = ["langchain-deepseek>=1.2.1"]
 xai = ["langchain-xai>=1.4.1"]
 openrouter = ["langchain-openrouter>=0.3.0"]
 cohere = ["langchain-cohere>=0.6.0"]
-fireworks = ["langchain-fireworks>=1.8.0"]
+fireworks = ["langchain-fireworks>=1.8.1"]
 together = ["langchain-together>=0.2.0"]
-aws = ["langchain-aws>=1.10.0"]
+aws = ["langchain-aws>=1.10.3"]
 nvidia = ["langchain-nvidia-ai-endpoints>=1.5.0"]
 perplexity = ["langchain-perplexity>=1.5.0"]
 litellm = ["langchain-litellm>=0.11.0"]
@@ -244,7 +244,7 @@ whatsapp = []  # WhatsApp uses Node.js bridge, no Python deps needed
 # Discord voice channels (DAVE end-to-end encryption).  Text-only Discord bots
 # do NOT need this — the warning "davey is not installed" is harmless unless
 # you actually join voice channels.  Install with:  uv sync --extra discord-voice
-discord-voice = ["davey>=0.2.0"]
+discord-voice = ["davey>=0.2.1"]
 
 # All cloud providers at once (excludes AWS/Vertex which need extra auth setup).
 # Redundant now that every provider is in the base install, but kept complete for
@@ -252,11 +252,11 @@ discord-voice = ["davey>=0.2.0"]
 all-providers = [
     "langchain-google-genai>=4.4.0",
     "langchain-groq>=1.2.1",
-    "langchain-mistralai>=1.2.0",
+    "langchain-mistralai>=1.2.1",
     "langchain-deepseek>=1.2.1",
     "langchain-xai>=1.4.1",
     "langchain-cohere>=0.6.0",
-    "langchain-fireworks>=1.8.0",
+    "langchain-fireworks>=1.8.1",
     "langchain-together>=0.2.0",
     "langchain-nvidia-ai-endpoints>=1.5.0",
     "langchain-perplexity>=1.5.0",
