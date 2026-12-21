@@ -235,8 +235,8 @@ def wallet_send(
             "chainId": w3.eth.chain_id,
         }
         signed = w3.eth.account.sign_transaction(tx, private_key)
-        tx_hash = w3.eth.send_raw_transaction(signed.rawTransaction)
-        tx_hex = tx_hash.hex()
+        tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
+        tx_hex = tx_hash.to_0x_hex()
 
         logger.warning(
             "WALLET TX SENT: chain=%s from=%s to=%s amount=%.6f ETH tx=%s",

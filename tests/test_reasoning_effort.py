@@ -118,10 +118,12 @@ class TestBuilderInjection:
         assert seen.get("reasoning_effort") == "medium"
 
 
-# A model the installed package predates: its profile row (langchain-openai
-# 1.7.0) marks it as reasoning but lists no effort levels, so the package half
-# of the probe is silent for it. The catalog half must answer.
-PACKAGE_SILENT = "openai:gpt-6.1-sol"
+# A model the installed package predates, so the package half of the probe is
+# silent for it and the catalog half must answer. This used to be
+# ``gpt-6.1-sol``, whose langchain-openai 1.7.0 row marked it as reasoning with
+# no effort levels; 1.8.11 lists its levels, so a name no package knows stands
+# in for "a model released after the package".
+PACKAGE_SILENT = "openai:gpt-6.9-sol"
 # A model the package does know, so a conflicting catalog ladder must lose.
 PACKAGE_KNOWN = "openai:gpt-6-sol"
 
@@ -139,7 +141,7 @@ class TestCatalogFallback:
                 {
                     "id": PACKAGE_SILENT,
                     "provider": "openai",
-                    "model": "gpt-6.1-sol",
+                    "model": "gpt-6.9-sol",
                     "reasoning": True,
                     "reasoningEfforts": ["low", "medium", "HIGH", "xhigh", "max", ""],
                     "reasoningDefault": "medium",
@@ -177,10 +179,10 @@ class TestCatalogFallback:
         assert resolve_reasoning_effort(PACKAGE_SILENT, "xhigh") == "xhigh"
         assert resolve_reasoning_effort(PACKAGE_SILENT, None) == "low"
         assert resolve_reasoning_effort(PACKAGE_SILENT, "none") == "low"
-        assert gate_reasoning_kwargs("openai", "gpt-6.1-sol", {"reasoning_effort": "high"}) == {
+        assert gate_reasoning_kwargs("openai", "gpt-6.9-sol", {"reasoning_effort": "high"}) == {
             "reasoning_effort": "high"
         }
-        assert gate_reasoning_kwargs("openai", "gpt-6.1-sol", {"reasoning_effort": "none"}) == {}
+        assert gate_reasoning_kwargs("openai", "gpt-6.9-sol", {"reasoning_effort": "none"}) == {}
 
     def test_package_profile_wins_over_the_catalog(self, seeded_catalog):
         info = reasoning_effort_info(PACKAGE_KNOWN)
