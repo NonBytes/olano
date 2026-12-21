@@ -124,6 +124,14 @@ def _archive_stem(path: Path) -> str:
     return path.stem
 
 
+# Python's own extraction policy for untrusted archives (PEP 706): refuses
+# absolute names, members and link targets outside the destination, and
+# special files, and strips dangerous mode bits. Present from 3.11.4 and the
+# default from 3.14; an older 3.11 patch release falls back to refusing every
+# link below.
+_TAR_DATA_FILTER = getattr(tarfile, "data_filter", None)
+
+
 def _safe_tar_members(tf: tarfile.TarFile, dest: Path) -> tuple[list[tarfile.TarInfo], int]:
     """The members of ``tf`` that stay inside ``dest``, and how many were dropped.
 
@@ -131,20 +139,29 @@ def _safe_tar_members(tf: tarfile.TarFile, dest: Path) -> tuple[list[tarfile.Tar
     written outside the destination, and a symlink member is created pointing
     wherever the archive says. An agent unpacks archives it downloaded or was
     sent, so the workspace boundary would otherwise be decided by the archive.
-    Absolute names, ``..`` components, links and special files are refused.
+    Absolute names, ``..`` components and special files are refused, and so is
+    any link the ``data`` filter refuses (one pointing outside ``dest``); a
+    link that stays inside, as in an ordinary source tarball, is kept.
+
+    Members are judged one by one here rather than by passing the filter to
+    ``extractall`` alone, because there a refused member raises and stops the
+    extraction partway; here it is skipped and counted.
     """
     base = dest.resolve()
     safe: list[tarfile.TarInfo] = []
     skipped = 0
     for member in tf.getmembers():
         name = member.name.replace("\\", "/")
-        if (
-            name.startswith("/")
-            or ".." in Path(name).parts
-            or member.issym()
-            or member.islnk()
-            or not (member.isfile() or member.isdir())
-        ):
+        if name.startswith("/") or ".." in Path(name).parts:
+            skipped += 1
+            continue
+        if _TAR_DATA_FILTER is not None:
+            try:
+                _TAR_DATA_FILTER(member, str(base))
+            except tarfile.FilterError:
+                skipped += 1
+                continue
+        elif member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
             skipped += 1
             continue
         target = (base / name).resolve()
@@ -176,7 +193,12 @@ def file_decompress(
         elif archive_path.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar")):
             with tarfile.open(str(src), "r:*") as tf:
                 members, skipped = _safe_tar_members(tf, Path(dest))
-                tf.extractall(dest, members=members)
+                if _TAR_DATA_FILTER is not None:
+                    # Applied again at extraction time, when links created by
+                    # earlier members exist on disk and can be judged for real.
+                    tf.extractall(dest, members=members, filter="data")
+                else:
+                    tf.extractall(dest, members=members)
         else:
             return f"Unsupported archive format: {src.suffix}. Supported: .zip, .tar.gz, .tgz"
 
