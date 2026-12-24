@@ -403,10 +403,38 @@ _RETRY_BACKOFF_SECONDS: tuple[float, ...] = (1.0, 4.0)
 #
 # Deliberately NOT `olano_credits_exhausted` (a spent balance is not transient —
 # retrying just delays an honest message) and NOT `olano_service_unrouted` (no
-# retry can invent a routing-table entry the cloud never published). A gateway
-# 401 has its own repair path, the re-enrollment self-heal below, and its
-# actionable error already says "send it again".
+# retry can invent a routing-table entry the cloud never published).
 _RETRYABLE_CODES = frozenset({"olano_service_unavailable", "network_transient"})
+
+# A refused key (a gateway 401 on this box's own key) is not in that set, because
+# sending the same key again cannot help. It has its own repair, the self-heal
+# further down, and the call is sent once more only when that repair put a
+# DIFFERENT key into this model. Before this the repair ran and the turn that
+# triggered it failed anyway, with a message asking the person to send it again.
+_KEY_REFUSED_CODE = "provider_auth_expired"
+
+# How long a refused call waits for the repair. Enrollment gives up after 10s
+# (`gateway_key.ENROLL_TIMEOUT_SECONDS`); a repair that only hands over a key the
+# box already holds takes milliseconds. The wait ends the moment the key changes
+# or the repair finishes, so the bound is paid only under a slow control plane.
+_KEY_REPAIR_WAIT_SECONDS = 12.0
+_KEY_REPAIR_POLL_SECONDS = 0.05
+
+# A key the control plane has only just issued spends nothing yet. It is minted
+# with a zero budget (fail-closed: an unrecorded key can cost nothing) and the
+# budget is set from the deployment's balance once the reply carrying the key
+# has been flushed. Until that lands the gateway answers the new key with
+# "Budget has been exceeded! ... Current cost: 0.0, Max budget: 0.0", which
+# reads here as a spent balance. Measured against a real proxy and the real
+# enrollment route on one machine: refused 0.09s after the key arrived,
+# accepted at 0.27s; the control plane's own comment puts its worst case near
+# 40s. So a spent-balance refusal that arrives within the window below of a
+# key being issued is waited out, on its own short schedule, instead of telling
+# a person with credits that they have none. Outside the window that refusal is
+# never retried, as before.
+_BUDGET_REFUSED_CODE = "olano_credits_exhausted"
+_FRESH_KEY_WINDOW_SECONDS = 60.0
+_FRESH_KEY_DELAYS = (0.5, 1.0, 2.0, 4.0, 8.0)
 
 # The group a call was made against, stamped on the exception on the way out.
 # Recovering it by regexing the gateway's error prose misses often enough that
@@ -462,10 +490,10 @@ def _tag_group(exc: BaseException, wire_model: str) -> None:
         pass
 
 
-def _is_retryable(exc: BaseException) -> bool:
-    """True when the shared classifier says this failure may fix itself."""
+def _failure_code(exc: BaseException) -> str:
+    """The shared classifier's code for *exc*, or ``""`` when it has none."""
     if not isinstance(exc, Exception):
-        return False
+        return ""
     try:
         # Call-time import: `olano.core.__init__` pulls builder, which imports
         # `olano.models` — a module-scope import here would close that loop.
@@ -473,8 +501,8 @@ def _is_retryable(exc: BaseException) -> bool:
 
         classified = classify_exception(exc, "olano")
     except Exception:  # pragma: no cover - defensive
-        return False
-    return bool(classified and classified.code in _RETRYABLE_CODES)
+        return ""
+    return str(getattr(classified, "code", "") or "")
 
 
 def _log_retry(wire_model: str, attempt: int, total: int, exc: BaseException) -> None:
@@ -488,6 +516,133 @@ def _log_retry(wire_model: str, attempt: int, total: int, exc: BaseException) ->
         total,
         exc,
     )
+
+
+def _log_key_retry(wire_model: str) -> None:
+    logger.info(
+        "Olano gateway refused this box's key on a call for %s; the key was "
+        "replaced, sending the call again",
+        wire_model,
+    )
+
+
+def _held_key(model: Any) -> str | None:
+    """The key *model* presents on its next call."""
+    for attr in ("root_async_client", "root_client"):
+        key = getattr(getattr(model, attr, None), "api_key", None)
+        if isinstance(key, str) and key:
+            return key
+    return None
+
+
+def _key_changed(model: Any, used: str | None) -> bool:
+    held = _held_key(model)
+    return held is not None and held != used
+
+
+def _key_repaired(model: Any, used: str | None) -> bool:
+    """Wait for the running repair; True when *model* now holds another key.
+
+    Never waits when no repair is running, so a refusal nothing could repair
+    (the enrollment window is closed, the control plane is down) costs nothing
+    extra. The key is checked once more after the repair ends: it can finish
+    between the two looks.
+    """
+    if not _key_changed(model, used):
+        _heal_idle.wait(_KEY_REPAIR_WAIT_SECONDS)
+    return _key_changed(model, used)
+
+
+async def _akey_repaired(model: Any, used: str | None) -> bool:
+    """:func:`_key_repaired` for the event loop: it polls, it never blocks."""
+    deadline = time.monotonic() + _KEY_REPAIR_WAIT_SECONDS
+    while not _key_changed(model, used):
+        if _heal_idle.is_set() or time.monotonic() >= deadline:
+            return _key_changed(model, used)
+        await asyncio.sleep(_KEY_REPAIR_POLL_SECONDS)
+    return True
+
+
+def _key_just_issued() -> bool:
+    """Did the control plane issue this box a key within the last minute?"""
+    try:
+        from olano.deployment.gateway_key import seconds_since_key_issued
+
+        return seconds_since_key_issued() < _FRESH_KEY_WINDOW_SECONDS
+    except Exception:  # pragma: no cover - defensive
+        return False
+
+
+# What a failed attempt is answered with, besides "give up" (None) and "wait
+# this many seconds, then try again" (a float).
+_WAIT_FOR_KEY = "key"
+
+
+class _Attempts:
+    """What one gateway call may still try, and why.
+
+    A call is sent again for three unrelated reasons, each with its own small
+    budget so one cannot spend another's: a transient refusal upstream (the
+    configured delays), a refused key that the repair replaced (once), and a
+    key so new that its budget is not set yet (its own schedule, only inside
+    the window). ``LIONCLAW_OLANO_GATEWAY_RETRIES=1`` turns all three off. The
+    four entry points differ only in how they wait, so the decision lives here.
+    """
+
+    def __init__(self, model: Any) -> None:
+        self.model = model
+        self.delays = _retry_delays()
+        self.transient = 0
+        self.key_retried = False
+        self.arming = 0
+        self.used_key: str | None = None
+
+    def begin(self) -> None:
+        """Note the key the attempt about to start will present."""
+        self.used_key = _held_key(self.model)
+
+    def after(self, exc: BaseException) -> float | str | None:
+        wire_model = str(getattr(self.model, "model_name", "") or "")
+        _tag_group(exc, wire_model)
+        if not self.delays:
+            return None
+        code = _failure_code(exc)
+        if code in _RETRYABLE_CODES:
+            if self.transient >= len(self.delays):
+                return None
+            self.transient += 1
+            _log_retry(wire_model, self.transient, len(self.delays) + 1, exc)
+            return _jittered(self.delays[self.transient - 1])
+        if code == _KEY_REFUSED_CODE and not self.key_retried:
+            self.key_retried = True
+            return _WAIT_FOR_KEY
+        if (
+            code == _BUDGET_REFUSED_CODE
+            and self.arming < len(_FRESH_KEY_DELAYS)
+            and _key_just_issued()
+        ):
+            self.arming += 1
+            logger.info(
+                "Olano gateway refused a call for %s on a key issued moments ago "
+                "(its budget is not set yet); trying again in %.1fs",
+                wire_model,
+                _FRESH_KEY_DELAYS[self.arming - 1],
+            )
+            return _FRESH_KEY_DELAYS[self.arming - 1]
+        return None
+
+    def key_replaced(self) -> bool:
+        """Wait for the repair; True when the model now holds another key."""
+        if not _key_repaired(self.model, self.used_key):
+            return False
+        _log_key_retry(str(getattr(self.model, "model_name", "") or ""))
+        return True
+
+    async def akey_replaced(self) -> bool:
+        if not await _akey_repaired(self.model, self.used_key):
+            return False
+        _log_key_retry(str(getattr(self.model, "model_name", "") or ""))
+        return True
 
 
 _OLANO_CHAT_CLASS: Any = None
@@ -529,10 +684,18 @@ def _olano_chat_class() -> Any:
     class _ChatOpenAIOlano(ChatOpenAI):  # type: ignore[misc]
         """``ChatOpenAI`` that survives a transient refusal from the gateway."""
 
+        # Every entry point runs the same loop: try, and on a failure ask
+        # `_Attempts` whether to wait and try again. They differ only in how
+        # they wait (the event loop must never be blocked) and in the stream
+        # guard: a stream that already produced output is never sent again,
+        # because the caller has those tokens and a second run would append a
+        # whole second answer to them.
+
         def _stream(self, *args: Any, **kwargs: Any) -> Any:
-            delays = _retry_delays()
-            for i in range(len(delays) + 1):
+            attempts = _Attempts(self)
+            while True:
                 yielded = False
+                attempts.begin()
                 try:
                     for chunk in super()._stream(*args, **kwargs):
                         yielded = True
@@ -540,19 +703,20 @@ def _olano_chat_class() -> Any:
                     _note_success()
                     return
                 except Exception as exc:
-                    _tag_group(exc, self.model_name)
-                    # A stream that already produced output can never be
-                    # retried: the caller has those tokens, and a second run
-                    # would append a whole second answer to them.
-                    if yielded or i == len(delays) or not _is_retryable(exc):
+                    if yielded:
+                        _tag_group(exc, self.model_name)
                         raise
-                    _log_retry(self.model_name, i + 1, len(delays) + 1, exc)
-                    time.sleep(_jittered(delays[i]))
+                    wait = attempts.after(exc)
+                    if wait is None or (wait == _WAIT_FOR_KEY and not attempts.key_replaced()):
+                        raise
+                    if isinstance(wait, float):
+                        time.sleep(wait)
 
         async def _astream(self, *args: Any, **kwargs: Any) -> Any:
-            delays = _retry_delays()
-            for i in range(len(delays) + 1):
+            attempts = _Attempts(self)
+            while True:
                 yielded = False
+                attempts.begin()
                 try:
                     async for chunk in super()._astream(*args, **kwargs):
                         yielded = True
@@ -560,41 +724,48 @@ def _olano_chat_class() -> Any:
                     _note_success()
                     return
                 except Exception as exc:
-                    _tag_group(exc, self.model_name)
-                    if yielded or i == len(delays) or not _is_retryable(exc):
+                    if yielded:
+                        _tag_group(exc, self.model_name)
                         raise
-                    _log_retry(self.model_name, i + 1, len(delays) + 1, exc)
-                    await asyncio.sleep(_jittered(delays[i]))
+                    wait = attempts.after(exc)
+                    if wait is None or (
+                        wait == _WAIT_FOR_KEY and not await attempts.akey_replaced()
+                    ):
+                        raise
+                    if isinstance(wait, float):
+                        await asyncio.sleep(wait)
 
         def _generate(self, *args: Any, **kwargs: Any) -> Any:
-            delays = _retry_delays()
-            for i in range(len(delays) + 1):
+            attempts = _Attempts(self)
+            while True:
+                attempts.begin()
                 try:
                     result = super()._generate(*args, **kwargs)
                     _note_success()
                     return result
                 except Exception as exc:
-                    _tag_group(exc, self.model_name)
-                    if i == len(delays) or not _is_retryable(exc):
+                    wait = attempts.after(exc)
+                    if wait is None or (wait == _WAIT_FOR_KEY and not attempts.key_replaced()):
                         raise
-                    _log_retry(self.model_name, i + 1, len(delays) + 1, exc)
-                    time.sleep(_jittered(delays[i]))
-            raise AssertionError("unreachable")  # pragma: no cover
+                    if isinstance(wait, float):
+                        time.sleep(wait)
 
         async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
-            delays = _retry_delays()
-            for i in range(len(delays) + 1):
+            attempts = _Attempts(self)
+            while True:
+                attempts.begin()
                 try:
                     result = await super()._agenerate(*args, **kwargs)
                     _note_success()
                     return result
                 except Exception as exc:
-                    _tag_group(exc, self.model_name)
-                    if i == len(delays) or not _is_retryable(exc):
+                    wait = attempts.after(exc)
+                    if wait is None or (
+                        wait == _WAIT_FOR_KEY and not await attempts.akey_replaced()
+                    ):
                         raise
-                    _log_retry(self.model_name, i + 1, len(delays) + 1, exc)
-                    await asyncio.sleep(_jittered(delays[i]))
-            raise AssertionError("unreachable")  # pragma: no cover
+                    if isinstance(wait, float):
+                        await asyncio.sleep(wait)
 
     _OLANO_CHAT_CLASS = _ChatOpenAIOlano
     return _OLANO_CHAT_CLASS
@@ -655,23 +826,58 @@ def _build_gateway_model(wire_model: str, **kwargs: Any) -> BaseChatModel:
 
 
 # ── 401 self-heal ────────────────────────────────────────────────────────────
-# A gateway 401 means the virtual key was revoked or rotated (the cloud console,
-# a re-enrollment elsewhere, an incident response). Re-enrolling mints a fresh
-# key over the deployment token — no human needed — but the ChatOpenAI built
-# this session already captured the dead key. The hook below watches responses
-# on the model's underlying HTTP clients and, on a 401, re-enrolls in a
-# background thread and swaps the new key into the live openai clients (their
-# auth header is computed per-request from `.api_key`, so the *next* call
-# succeeds). The failing call still errors — actionable_errors tells the user
-# to retry — and everything here is best-effort: if any private attribute
-# moved, behavior degrades to "restart picks up the new key from the vault".
+# A gateway 401 means the key this box presented is no longer accepted: revoked
+# or rotated from the cloud console, replaced by an enrollment elsewhere, or
+# cleaned up on the gateway. The box can get a working key with no human
+# involved, either one it already holds (the vault moved on while built models
+# kept the old value) or a fresh one over the deployment token. But a
+# ChatOpenAI built earlier captured the old key, so the hook below watches the
+# model's HTTP clients and, on a 401, runs the repair in a background thread.
+#
+# Three rules, each learned from a box that kept failing after the key was fine:
+#
+#   EVERY live model gets the key, not only the one that was refused. Each agent
+#   (and each subagent) has its own model object. Repairing one at a time meant
+#   that after a single key change every agent on the box failed a message
+#   before it worked again: six failed first messages across three agents in
+#   three minutes on the public demo, 2026-12-24.
+#
+#   Only RE-ENROLLMENT is spaced out. Minting rotates the key, so it runs at
+#   most once per window. Handing over a key the box already holds rotates
+#   nothing and is never held back; when it was, an agent waited out a minute
+#   of refusals for a key that sat one lookup away.
+#
+#   The repair is told WHICH key was refused. Comparing against what the model
+#   holds now is wrong once a repair has run: a late 401 for the old key would
+#   read as "the new key is dead" and rotate a key that works.
+#
+# The openai clients compute their auth header per request from `.api_key`, so
+# writing it is enough, and the refused call itself is sent again by the chat
+# class once the key has changed (`_key_repaired`). Everything here is
+# best-effort: if a private attribute moved, behavior degrades to "restart
+# picks up the new key from the vault".
+#
+# The watchers are two module-level functions that name no model. They were a
+# closure per model, appended to the model's HTTP clients, and langchain-openai
+# hands every model with the same base URL and timeout ONE cached synchronous
+# client: that client's hook list grew by a closure per build and never shrank,
+# and each closure held its model, so no gateway model built in a process was
+# ever freed (a `/model` switch, a background worker and a subagent each build
+# one). Measured on langchain-openai 1.8.11: three builds, three hooks on one
+# client, and a discarded model still referenced after a full collection.
 
 _SELF_HEAL_WINDOW_SECONDS = 60.0
 _self_heal_lock = threading.Lock()
 _last_self_heal: float = float("-inf")
 
+# Set while no repair is running. One repair runs at a time, and a refused call
+# waits on this to learn when the one it triggered has finished.
+_heal_idle = threading.Event()
+_heal_idle.set()
+
 
 def _self_heal_due() -> bool:
+    """May the repair re-enroll now? At most once per window, process-wide."""
     global _last_self_heal
     with _self_heal_lock:
         now = time.monotonic()
@@ -692,14 +898,33 @@ def _self_heal_due() -> bool:
 # Weak references: a rebuilt or discarded model must not be kept alive by the
 # registry, and a stale entry is harmless — swapping a key into a model nobody
 # holds is a no-op.
-_live_models: weakref.WeakSet[Any] = weakref.WeakSet()
+#
+# Keyed by IDENTITY, and it has to be. This was a ``WeakSet``, a set hashes its
+# members, and the gateway model is a pydantic object, which is unhashable. So
+# ``add`` raised ``TypeError`` for every real model, the ``except TypeError``
+# written for "not weak-referenceable" swallowed it, and the registry was empty
+# on every box that ever ran: a delivered key, a pasted one and a re-enrolled
+# one all reached zero running agents. The unit tests passed throughout because
+# their stand-in models are plain objects, which hash. A dictionary from
+# ``id(model)`` to a weak reference needs no hash, and it drops an entry only
+# when the reference it holds is dead, so a reused id cannot evict a live model.
+_live_models: weakref.WeakValueDictionary[int, Any] = weakref.WeakValueDictionary()
+# Builds add from one thread while a repair or a key delivery reads from another.
+_live_models_lock = threading.Lock()
 
 
 def _remember_model(model: Any) -> None:
     try:
-        _live_models.add(model)
-    except TypeError:  # pragma: no cover - not weak-referenceable
-        pass
+        with _live_models_lock:
+            _live_models[id(model)] = model
+    except TypeError:
+        # Not weak-referenceable. Said out loud: a model missing from the
+        # registry is one that keeps a replaced key until its own call fails.
+        logger.warning(
+            "olano gateway: a %s cannot be tracked, so a replaced key reaches it "
+            "only after one refused call",
+            type(model).__name__,
+        )
 
 
 def _swap_key(model: Any, key: str) -> bool:
@@ -725,12 +950,15 @@ def _swap_key(model: Any, key: str) -> bool:
 def swap_live_models(key: str) -> int:
     """Push a newly obtained key into every live gateway model.
 
-    Called when a key arrives by any route (notably the settings-channel
-    delivery). Without this the key only reaches models built after it landed,
-    so every agent already running keeps 401ing until the process restarts.
+    Called when a key arrives by any route: the settings-channel delivery, an
+    enrollment, the 401 repair. Without this the key only reaches models built
+    after it landed, so every agent already running keeps 401ing until the
+    process restarts.
     """
+    with _live_models_lock:
+        models = list(_live_models.values())
     swapped = 0
-    for model in list(_live_models):
+    for model in models:
         if _swap_key(model, key):
             swapped += 1
     if swapped:
@@ -738,71 +966,153 @@ def swap_live_models(key: str) -> int:
     return swapped
 
 
-def _refresh_and_swap(model: Any) -> None:
+def _apply_key(model: Any, key: str) -> bool:
+    """Point every live model at *key*. True when any of them changed.
+
+    *model*, when a caller has one, gets the key whatever the registry holds:
+    the registry is weak and best-effort.
+    """
+    changed = _swap_key(model, key) if model is not None else False
+    return bool(swap_live_models(key)) or changed
+
+
+def _presented_key(response: Any) -> str | None:
+    """The key a refused request carried, read off the request itself."""
+    try:
+        header = str(response.request.headers.get("authorization") or "")
+    except Exception:
+        return None
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return value.strip() or None
+
+
+def _refresh_and_swap(model: Any = None, refused: str | None = None) -> None:
+    """Repair after the gateway refused the key *refused*.
+
+    *refused* is the key the refused request carried. A caller that cannot
+    name it may pass the *model* whose call failed, and what that model holds
+    is used; with neither, the refused key is unknown.
+    """
     try:
         from olano.deployment.gateway_key import gateway_key, refresh_gateway_key
 
-        # A usable key may have arrived by another route since this model was
-        # built — the settings-channel delivery, or another agent's enrollment.
-        # Prefer it. Enrollment is the slow, failure-prone path, and calling it
-        # when a good key is already in hand leaves a box broken when the POST
-        # fails: this returns None and the model keeps its placeholder with
-        # the real key sitting in the vault.
+        if refused is None and model is not None:
+            refused = _held_key(model)
+
+        # A usable key may have arrived by another route since the models were
+        # built (the settings-channel delivery, or an enrollment). Prefer it.
+        # Enrollment is the slow, failure-prone path, and calling it when a
+        # good key is already in hand leaves a box broken when the POST fails:
+        # this returns None and the models keep a placeholder with the real
+        # key sitting in the vault.
+        #
+        # "Another key" is judged against the key that was REFUSED. A 401 that
+        # arrives late, for a key a repair has already replaced, lands here
+        # too, finds every model already on the current key and stops, where
+        # it used to go on and rotate a key that works.
         key = gateway_key()
-        if key and _swap_key(model, key):
-            logger.info("olano gateway: 401 self-heal applied a key obtained elsewhere")
-            return
+        if key and key != refused:
+            changed = _apply_key(model, key)
+            if changed:
+                logger.info("olano gateway: 401 self-heal applied a key obtained elsewhere")
+            if changed or refused is not None:
+                return
+            # The refused key is unknown and every model already holds the
+            # box's key: that key is the one that was refused.
 
         # A pasted account key (self-hosted box) has nothing to re-enroll
         # with: the gateway refused it, and only a person can paste a new one.
         # Record the refusal so the Providers card and the error path say so
         # instead of promising a retry that cannot help.
-        from olano.deployment.gateway_key import gateway_key_source, note_account_key_rejected
+        from olano.deployment.gateway_key import (
+            account_key_rejected,
+            gateway_key_source,
+            note_account_key_rejected,
+        )
 
         if gateway_key_source() == "account":
+            # Said once per refused key, not once per refused call: every turn
+            # on such a box is refused until a person pastes another key.
+            already_noted = account_key_rejected()
             note_account_key_rejected()
-            logger.warning(
-                "olano gateway: the Olano API key was refused (401); paste a valid key "
-                "on Providers → Olano (cloud.olano.ai → API keys)"
-            )
+            if not already_noted:
+                logger.warning(
+                    "olano gateway: the Olano API key was refused (401); paste a valid key "
+                    "on Providers → Olano (cloud.olano.ai → API keys)"
+                )
             return
 
-        # The key we hold is the one that just 401'd (or we hold none): now it
-        # is worth minting a fresh one.
+        # The key we hold is the one that was refused (or we hold none): now it
+        # is worth minting a fresh one. Minting rotates, so this step alone is
+        # spaced out; `refresh_gateway_key` bypasses the enrollment backoff and
+        # this window is what keeps a dead control plane from being hammered.
+        if not _self_heal_due():
+            return
         minted = refresh_gateway_key()
-        if minted and _swap_key(model, minted):
+        if minted:
+            _apply_key(model, minted)
             logger.info("olano gateway: 401 self-heal re-enrolled the gateway key")
     except Exception:  # pragma: no cover - heal must never raise
         logger.debug("olano gateway: 401 self-heal failed", exc_info=True)
 
 
-def _spawn_self_heal(model: Any) -> None:
-    if not _self_heal_due():
-        return
-    threading.Thread(
-        target=_refresh_and_swap, args=(model,), name="olano-gateway-reenroll", daemon=True
-    ).start()
+def _run_self_heal(refused: str | None) -> None:
+    try:
+        _refresh_and_swap(None, refused)
+    finally:
+        _heal_idle.set()
+
+
+def _spawn_self_heal(refused: str | None = None) -> None:
+    # One repair at a time. A 401 that arrives while one is running needs none
+    # of its own: the running one ends by updating every live model, and the
+    # call that got this 401 waits for it (`_key_repaired`).
+    with _self_heal_lock:
+        if not _heal_idle.is_set():
+            return
+        _heal_idle.clear()
+    try:
+        threading.Thread(
+            target=_run_self_heal,
+            args=(refused,),
+            name="olano-gateway-reenroll",
+            daemon=True,
+        ).start()
+    except Exception:  # pragma: no cover - a thread that cannot start repairs nothing
+        _heal_idle.set()
+        logger.debug("olano gateway: could not start the 401 self-heal", exc_info=True)
+
+
+def _on_gateway_response(response: Any) -> None:
+    if getattr(response, "status_code", None) == 401:
+        _spawn_self_heal(_presented_key(response))
+
+
+async def _on_gateway_response_async(response: Any) -> None:
+    _on_gateway_response(response)
 
 
 def _attach_auth_self_heal(model: Any) -> None:
-    """Register 401 watchers on the model's httpx clients (best-effort)."""
+    """Watch the model's httpx clients for a 401 (best-effort).
 
-    def _on_response(response: Any) -> None:
-        if getattr(response, "status_code", None) == 401:
-            _spawn_self_heal(model)
-
-    async def _on_response_async(response: Any) -> None:
-        _on_response(response)
-
+    Once per client: the synchronous one is shared between models, and a
+    second copy of the watcher would start nothing the first did not.
+    """
     try:
         for attr, hook in (
-            ("root_client", _on_response),
-            ("root_async_client", _on_response_async),
+            ("root_client", _on_gateway_response),
+            ("root_async_client", _on_gateway_response_async),
         ):
             openai_client = getattr(model, attr, None)
             http_client = getattr(openai_client, "_client", None)
             hooks = getattr(http_client, "event_hooks", None)
-            if isinstance(hooks, dict):
-                hooks.setdefault("response", []).append(hook)
+            if not isinstance(hooks, dict):
+                continue
+            with _live_models_lock:
+                watchers = hooks.setdefault("response", [])
+                if hook not in watchers:
+                    watchers.append(hook)
     except Exception:  # pragma: no cover - purely additive
         logger.debug("olano gateway: could not attach 401 self-heal hook", exc_info=True)

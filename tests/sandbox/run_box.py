@@ -22,6 +22,13 @@ posture at a time and proves the account-key surface end to end:
   cloud and a turn runs on it.
 * **quarantine** (a managed marker with no manifest): 409, no account fields,
   no credits.
+* **key-loss** (a managed box with three agents): every agent answers, the
+  box's key is then deleted at the gateway (what a cleanup there, or a rotation
+  somewhere else, does to a running box), and every message after that still
+  answers. The first one is refused on the wire, the box re-enrolls, the new key
+  is refused once more while its budget is being set, and the person sees an
+  answer; the other agents never present the old key. Before the 2026-12-24
+  fix this posture failed five of its six messages.
 
 Run (needs psql, the cloud sandbox up, and this repo's venv)::
 
@@ -62,6 +69,9 @@ PG_SOCK = os.environ.get("PG_SOCK", "/tmp/pgtest-olano")
 PG_PORT = os.environ.get("PG_PORT", "54329")
 PRODUCT_DB = os.environ.get("PRODUCT_DB", "olano_test")
 AGENT = "sbx"
+# The key-loss posture needs more than one agent: each has its own model object,
+# and the defect was a repair that reached only the one whose call was refused.
+KEY_LOSS_AGENTS = [AGENT, "sbx-two", "sbx-three"]
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -199,28 +209,29 @@ def make_deployment() -> tuple[str, str]:
 # ── the runtime side ────────────────────────────────────────────────────────
 
 
-def seed_home(home: Path) -> None:
-    agent_dir = home / "agents" / AGENT
-    agent_dir.mkdir(parents=True, exist_ok=True)
-    (agent_dir / "agent.json5").write_text(
-        json.dumps(
-            {
-                "name": AGENT,
-                "description": "sandbox agent on the Olano tiers",
-                "model": "olano:turbo",
-                "backend": {"type": "filesystem", "root_dir": "workspace"},
-                "builtin_subagents": [],
-                "tools": [],
-                "default_internal_tools": False,
-            }
+def seed_home(home: Path, agents: list[str] | None = None) -> None:
+    for name in agents or [AGENT]:
+        agent_dir = home / "agents" / name
+        agent_dir.mkdir(parents=True, exist_ok=True)
+        (agent_dir / "agent.json5").write_text(
+            json.dumps(
+                {
+                    "name": name,
+                    "description": "sandbox agent on the Olano tiers",
+                    "model": "olano:turbo",
+                    "backend": {"type": "filesystem", "root_dir": "workspace"},
+                    "builtin_subagents": [],
+                    "tools": [],
+                    "default_internal_tools": False,
+                }
+            )
         )
-    )
     (home / "onboarding.json").write_text(
         json.dumps({"completed": True, "skipped": True, "completed_by": "run_box"})
     )
 
 
-def start_runtime(port: int) -> Any:
+def start_runtime(port: int, agents: list[str] | None = None) -> Any:
     """Boot RuntimeServer in a daemon thread; returns the server (for stop)."""
     from olano.runtime.server import RuntimeServer
 
@@ -231,7 +242,7 @@ def start_runtime(port: int) -> Any:
     RuntimeServer._install_signal_handlers = lambda self: None  # type: ignore[method-assign]
 
     def run() -> None:
-        server = RuntimeServer(agent_names=[AGENT])
+        server = RuntimeServer(agent_names=agents or [AGENT])
         box["server"] = server
         asyncio.run(server.start())
 
@@ -261,7 +272,7 @@ class Box:
     def delete(self, path: str) -> httpx.Response:
         return httpx.delete(self.base + path, timeout=120)
 
-    def turn(self, message: str = "ping") -> dict:
+    def turn(self, message: str = "ping", agent: str = AGENT) -> dict:
         """One streamed chat turn; returns {text, error_code, error_message, usage}."""
         out: dict[str, Any] = {
             "text": "",
@@ -273,7 +284,7 @@ class Box:
         with httpx.stream(
             "POST",
             self.base + "/api/chat/stream",
-            json={"agent": AGENT, "message": message},
+            json={"agent": agent, "message": message},
             timeout=180,
         ) as r:
             out["status"] = r.status_code
@@ -300,7 +311,11 @@ class Box:
     def wait_for_agent(self, name: str, timeout: float = 180) -> bool:
         """A managed box boots its tier agent only once its key is enrolled, after
         /api/status stops reading `booting`; the roster lists the agent from disk
-        before the runner exists, so readiness is "a chat no longer 404s"."""
+        before the runner exists, so readiness is "a chat is accepted" (200).
+        Everything else is "not yet": 404 (no runner), 409 ``agent_not_running``
+        (listed, not booted) and 503 (starting). Readiness used to be "anything
+        but 404", and the next check then failed about every other run on a
+        box that was fine a second later."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             r = httpx.post(
@@ -308,7 +323,7 @@ class Box:
                 json={"agent": name, "message": "ready?"},
                 timeout=120,
             )
-            if r.status_code != 404:
+            if r.status_code == 200:
                 return True
             time.sleep(3)
         return False
@@ -551,6 +566,56 @@ def run_managed(box: Box, posture: str) -> None:
         )
 
 
+def run_key_loss(box: Box) -> None:
+    print("\n▶ key-loss posture (managed box, three agents, its key deleted at the gateway)")
+    from olano.deployment import gateway_key as gk
+
+    for agent in KEY_LOSS_AGENTS:
+        check(f"{agent} booted on the enrolled key", box.wait_for_agent(agent))
+    for agent in KEY_LOSS_AGENTS:
+        t = box.turn(agent=agent)
+        check(
+            f"{agent} answers before the key is lost",
+            t["text"].strip() == "pong-turbo" and t["error_code"] is None,
+            f"text={t['text']!r} err={t['error_code']}",
+        )
+
+    old_key = gk.gateway_key() or ""
+    res = gateway_admin("POST", "/key/delete", {"keys": [old_key]})
+    check("the key is deleted at the gateway", bool(old_key) and res.status_code == 200)
+    # The proxy must refuse the key before the rest means anything.
+    status = 0
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline and status != 401:
+        status = httpx.post(
+            f"{GATEWAY_URL}/v1/chat/completions",
+            headers={"Authorization": f"Bearer {old_key}"},
+            json={"model": "olano-turbo", "messages": [{"role": "user", "content": "ping"}]},
+            timeout=30,
+        ).status_code
+        if status != 401:
+            time.sleep(2)
+    check("the gateway refuses the old key", status == 401, f"HTTP {status}")
+
+    # Two rounds, a pause between messages as a person leaves: the second
+    # round is what tells "repaired for everyone" from "each agent fails once".
+    for round_no in (1, 2):
+        for agent in KEY_LOSS_AGENTS:
+            started = time.monotonic()
+            t = box.turn(agent=agent)
+            check(
+                f"round {round_no}: {agent} answers",
+                t["text"].strip() == "pong-turbo" and t["error_code"] is None,
+                f"{time.monotonic() - started:.1f}s text={t['text']!r} err={t['error_code']}",
+            )
+            time.sleep(1)
+    new_key = gk.gateway_key() or ""
+    check("the box holds a different key now", bool(new_key) and new_key != old_key)
+    diag = box.get("/api/diagnostics/gateway").json()
+    src = diag.get("source") or diag.get("enrollment", {}).get("source")
+    check("it is an enrolled deployment key", src == "deployment", json.dumps(diag)[:160])
+
+
 def install_enforced(home: Path, manifest_path: Path, dep_id: str) -> None:
     """A signed license the resolver trusts (test verify key patched in-process)."""
     from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -597,14 +662,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--posture",
-        choices=["open", "open-shadowed", "enforced", "quarantine", "all"],
+        choices=["open", "open-shadowed", "enforced", "quarantine", "key-loss", "all"],
         default="all",
     )
     ap.add_argument("--port", type=int, default=int(os.environ.get("RUNBOX_PORT", "18765")))
     args = ap.parse_args()
     if args.posture == "all":
         failed = 0
-        for p in ("open", "open-shadowed", "enforced", "quarantine"):
+        for p in ("open", "open-shadowed", "enforced", "quarantine", "key-loss"):
             r = subprocess.run(
                 [sys.executable, __file__, "--posture", p, "--port", str(args.port)], env=os.environ
             )
@@ -640,7 +705,8 @@ def main() -> int:
         "LIONCLAW_LICENSE_PATH",
     ):
         os.environ.pop(name, None)
-    seed_home(home / "home")
+    agents = KEY_LOSS_AGENTS if args.posture == "key-loss" else [AGENT]
+    seed_home(home / "home", agents)
 
     shadow: str | None = None
     if args.posture == "open-shadowed":
@@ -658,22 +724,24 @@ def main() -> int:
         reset_org_wallet()
         stray, _ = mint_account_key("stray")
         os.environ["OLANO_CREDITS_KEY"] = stray
+    if args.posture in ("enforced", "quarantine", "key-loss"):
         os.environ["LIONCLAW_DEPLOYMENT_MANAGED"] = "1"
-        if args.posture == "enforced":
+        if args.posture != "quarantine":
             dep_id, token = make_deployment()
             os.environ["LIONCLAW_DEPLOYMENT_TOKEN"] = token
             install_enforced(home / "home", manifest, dep_id)
-    # Managed postures default the login gate on; this is about the key, not auth.
-    if args.posture in ("enforced", "quarantine"):
+        # Managed postures default the login gate on; this is about the key, not auth.
         import olano.runtime.auth as auth
 
         auth.multi_user_enabled = lambda: False  # type: ignore[assignment]
 
-    start_runtime(args.port)
+    start_runtime(args.port, agents)
     box = Box(args.port)
     try:
         if args.posture in ("open", "open-shadowed"):
             run_open(box, shadow)
+        elif args.posture == "key-loss":
+            run_key_loss(box)
         else:
             run_managed(box, args.posture)
     finally:

@@ -534,7 +534,7 @@ def refresh_gateway_key() -> str | None:
     dead, which is exactly when waiting is wrong. It does NOT force a rotation —
     if an enrollment episode is already pending, this retries that episode and
     replays its key rather than minting another (rule 1). The caller
-    (``models/olano_gateway._spawn_self_heal``) has its own 60s guard, so this
+    (``models/olano_gateway._refresh_and_swap``) has its own 60s guard, so this
     cannot become a hot loop.
     """
     return enroll_gateway_key(force=True)
@@ -652,6 +652,14 @@ def enroll_gateway_key(*, force: bool = False) -> str | None:
     _memory_key = key
     _memory_url = url or None
     _persist(key, url or None)
+    # And into the models that are ALREADY BUILT, as a delivered key is. The
+    # control plane has just revoked the key they hold (or they hold the
+    # placeholder, having booted before the background loop enrolled), so a
+    # model left as it is fails its next call. Done here, at the one place a
+    # key is minted, so no caller can enroll and forget the running agents.
+    global _key_issued_at
+    _key_issued_at = time.monotonic()
+    _apply_to_live_models(key)
 
     with _attempt_lock:
         _consecutive_failures = 0
@@ -771,13 +779,42 @@ def adopt_delivered_key(key: str, url: str | None = None) -> bool:
     # only helps the next build. Without this the box has a working key and
     # every running agent still 401s until the process restarts — which is
     # precisely what "I updated and it still doesn't work" looks like.
-    try:
-        from olano.models.olano_gateway import swap_live_models
-
-        swap_live_models(text)
-    except Exception:  # pragma: no cover - never break the settings channel
-        logger.debug("gateway key: could not apply the delivered key to live models", exc_info=True)
+    global _key_issued_at
+    _key_issued_at = time.monotonic()
+    _apply_to_live_models(text)
     return True
+
+
+# When the control plane last issued this process a key (``time.monotonic()``).
+# A key is minted with a zero budget and armed a moment later, so for a short
+# while after it arrives the gateway refuses it as a spent balance; the gateway
+# client reads this to tell that gap from a balance that really is spent.
+_key_issued_at: float = float("-inf")
+
+
+def seconds_since_key_issued() -> float:
+    """Seconds since an enrollment or a delivery handed this process a key
+    (infinity when neither has happened since it started)."""
+    return time.monotonic() - _key_issued_at
+
+
+def _apply_to_live_models(key: str) -> None:
+    """Push a key this box just obtained into the gateway models already built.
+
+    Looked up in ``sys.modules`` instead of imported: a process that never
+    loaded the gateway client has built no model to update, and a key must be
+    storable without pulling the model stack in. Never raises: obtaining a key
+    must not fail because handing it on did.
+    """
+    import sys
+
+    client = sys.modules.get("olano.models.olano_gateway")
+    if client is None:
+        return
+    try:
+        client.swap_live_models(key)
+    except Exception:  # pragma: no cover - never break enrollment or the settings channel
+        logger.debug("gateway key: could not apply the key to live models", exc_info=True)
 
 
 def _key_digest_full(value: str) -> str:
