@@ -45,9 +45,11 @@ permissions:
 jobs:
   testflight:
     name: Build, sign and upload to TestFlight
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
+      # Keep the release SDK in sync with the default simulator build in mobile.yml.
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -56,6 +58,17 @@ jobs:
       run:
         working-directory: mobile
     steps:
+      - name: Verify the iOS SDK
+        working-directory: .
+        run: |
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $sdk"
+          if [ "$sdk" != "27.0" ]; then
+            echo "::error::Expected iOS SDK 27.0, found $sdk"
+            exit 1
+          fi
+
       - name: Check the signing secrets
         working-directory: .
         run: |
@@ -109,6 +122,16 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             archive 2>&1 | tee "$RUNNER_TEMP/archive.log" | grep -E "^(\*\*|error:|.*: error:)" || true
           grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log"
+
+      - name: Check the archived SDK before upload
+        run: |
+          info="$RUNNER_TEMP/Olano.xcarchive/Products/Applications/App.app/Info.plist"
+          sdk=$(plutil -extract DTSDKName raw "$info")
+          echo "Archived SDK: $sdk" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$sdk" != "iphoneos27.0" ]; then
+            echo "::error::Archive uses $sdk, expected iphoneos27.0"
+            exit 1
+          fi
 
       - name: Export and upload to App Store Connect
         working-directory: mobile/ios/App

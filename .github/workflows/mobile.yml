@@ -51,7 +51,7 @@ on:
         description: >-
           Xcode to build iOS with, by version prefix (27, 26.6). Matched against
           the runner's /Applications/Xcode_<version>*.app, newest match wins.
-          Empty: the runner's default Xcode.
+          Empty: Xcode 27.0, matching TestFlight.
         required: false
         default: ""
 
@@ -83,7 +83,8 @@ jobs:
 
   ios:
     name: iOS (simulator build, unsigned)
-    runs-on: macos-26
+    # Retain the Xcode 26 image for manual compatibility checks.
+    runs-on: ${{ startsWith(inputs.xcode, '26') && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -103,7 +104,7 @@ jobs:
       # so a dispatch can name one; every run lists what the runner has.
       - name: Pick Xcode
         env:
-          WANT: ${{ inputs.xcode }}
+          WANT: ${{ inputs.xcode || '27.0' }}
         run: |
           ls -d /Applications/Xcode*.app
           if [ -n "$WANT" ]; then
@@ -115,7 +116,9 @@ jobs:
             sudo xcode-select -s "$app/Contents/Developer"
           fi
       - name: Xcode in use
-        run: xcodebuild -version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
       - name: Build for the simulator
         working-directory: mobile/ios/App
         run: |
