@@ -13,8 +13,8 @@ Olano is the mobile app for Olano, a platform where a business runs AI agents on
 HOW TO REVIEW
 1. On the first screen, tap "Try the demo". The app opens a demo deployment we run for review, with sample agents, already signed in as a demo member. No address or password is needed. The "Before you start" screen comes next: it discloses that what you send goes to that deployment and to the AI models (which may be third-party AI providers) its operator chose, and asks you to accept the App Terms of Use. Tap "Agree and continue".
 2. Chats: tap an agent, send a message, watch the reply stream in with the steps the agent takes. Try a photo (camera or library) and a voice note (hold the microphone).
-3. Cortex: the agents' ideas and projects; open one, promote or discard it.
-4. Inbox: approvals and alerts from the deployment.
+3. Cortex: empty on this demo, because background work is switched off there. On a real deployment it lists the ideas and projects agents develop on their own; open one, promote or discard it.
+4. Inbox: empty on this demo for the same reason. On a real deployment it holds approvals and alerts from the deployment.
 5. Settings: notifications, appearance, the app lock, and "Switch deployment".
 
 If "Try the demo" ever fails, the same demo can be reached manually: type demo.olano.run in the address field, tap Continue, and sign in with
@@ -47,7 +47,7 @@ of instructions:
 - **Any other information required to access your app**:
 
 ```
-No credentials are needed: on the first screen tap "Try the demo" and the app opens our demo deployment, signed in, with sample agents; tap "Agree and continue" on the "Before you start" screen (the App Terms of Use and the AI disclosure). To use the credentials above instead, type demo.olano.run in the address field, tap Continue, then sign in. The app is a client for a business's own Olano server; it cannot create accounts.
+No credentials are needed: on the first screen tap "Try the demo" and the app opens our demo deployment, signed in, with sample agents; tap "Agree and continue" on the "Before you start" screen (the App Terms of Use and the AI disclosure). The Cortex and Inbox tabs are empty on this demo because background work is switched off there; on a real deployment Cortex lists the ideas and projects agents develop on their own, and Inbox holds approvals and alerts. To use the credentials above instead, type demo.olano.run in the address field, tap Continue, then sign in. The app is a client for a business's own Olano server; it cannot create accounts.
 ```
 
 - **Is this login information reusable?** Yes (the account itself is kept;
