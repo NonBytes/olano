@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 OPT_IN_FILE = "requirements-hf-embeddings.txt"
@@ -43,6 +44,12 @@ def _normalize(name: str) -> str:
 def _is_banned(name: str) -> bool:
     name = _normalize(name)
     return name in _BANNED or name.startswith("nvidia-")
+
+
+def _is_pytorch_host(url: str) -> bool:
+    """True for an index served by pytorch.org, judged by host name, not by substring."""
+    host = (urlsplit(url).hostname or "").lower()
+    return host == "pytorch.org" or host.endswith(".pytorch.org")
 
 
 def _requirement_names(requirements: list) -> set[str]:
@@ -113,7 +120,7 @@ def test_pyproject_has_no_torch_source_or_pytorch_index() -> None:
     sources = sorted(name for name in uv.get("sources", {}) if _is_banned(name))
     assert not sources, f"[tool.uv.sources] pins {sources}, which only matters if torch is locked"
     indexes = [index.get("url", "") for index in uv.get("index", [])]
-    assert not [url for url in indexes if "pytorch.org" in url], (
+    assert not [url for url in indexes if _is_pytorch_host(url)], (
         "[[tool.uv.index]] lists PyTorch's index, which only matters if torch is locked"
     )
 
