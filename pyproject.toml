@@ -3,16 +3,14 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
-# Legacy embedding backend (sentence-transformers + torch), opt-in via
-# LIONCLAW_EMBEDDING_MODEL=hf. Kept as a NON-default dependency-group — NOT a
-# [project.optional-dependencies] extra — precisely so `uv sync --all-extras`
-# (what install.sh runs) does NOT pull torch: groups are only installed with
-# `--group hf-embeddings` / `--all-groups`. The default install uses fastembed
-# (ONNX, torch-free). Install with:  uv sync --group hf-embeddings
-hf-embeddings = [
-    "sentence-transformers>=6.3.0",
-    "torch>=2.15.0",
-]
+# No torch here, and none anywhere else in this file. The legacy embedding
+# backend (sentence-transformers + torch, opt-in via LIONCLAW_EMBEDDING_MODEL=hf)
+# used to be a dependency-group in this table. A group is never installed by
+# default, but it IS resolved into uv.lock, so every lock update had to read
+# PyTorch's package index and Dependabot proposed bumps for packages that
+# nothing installs or tests. It now lives in requirements-hf-embeddings.txt, which
+# `./install.sh --hf-embeddings` installs on top of the synced environment.
+# tests/test_torch_stays_out_of_the_lock.py keeps it out of this file and the lock.
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
@@ -28,8 +26,8 @@ dev = [
     "testcontainers[postgres]>=4.15.0",
 ]
 # The user guide website (docs.olano.ai): docs/user-guide/ rendered by MkDocs
-# Material, versioned per release by mike. A group, not an extra, for the same
-# reason as hf-embeddings: nothing here belongs in an install. Install with:
+# Material, versioned per release by mike. A group, not an extra: nothing here
+# belongs in an install. Install with:
 #   uv sync --group docs      then      uv run mkdocs serve
 docs = [
     "mkdocs-material>=9.8.2",
@@ -154,8 +152,8 @@ dependencies = [
     # Default embedding backend: fastembed (ONNX runtime — NO torch, no HF token),
     # fast to load and query. See olano/memory/embeddings.py. The legacy
     # sentence-transformers backend (LIONCLAW_EMBEDDING_MODEL=hf) and its heavy
-    # torch dependency live in the optional `hf-embeddings` dependency-group
-    # below, so the default install stays torch-free.
+    # torch dependency are not declared in this file at all (see the note under
+    # [dependency-groups]), so the default install and uv.lock stay torch-free.
     "fastembed>=0.9.1",
     "numpy>=2.4.6",
     # Google services (Phase 5)
@@ -267,16 +265,6 @@ all-providers = [
     "langchain-moonshot>=0.1.0",
 ]
 
-# ── Torch: CPU-only wheels ────────────────────────────────────────────────────
-# torch is ONLY pulled in by the optional `hf-embeddings` dependency-group
-# (sentence-transformers → the legacy all-MiniLM-L6-v2 backend); the default
-# install uses fastembed and never touches torch. When the group IS installed,
-# this pin still applies (uv honours [tool.uv.sources] for a package declared as
-# a direct dependency in any group). On Linux the DEFAULT PyPI torch wheel is the
-# CUDA build, dragging in ~2 GB of nvidia-* runtime wheels + triton; our deploy
-# targets (Tencent CVM, containers) have no GPU and the embedding model runs on
-# CPU (see olano/memory/embeddings.py:_detect_device), so pin torch to
-# PyTorch's CPU index on Linux/Windows. macOS torch on PyPI is already CPU-only.
 [tool.uv]
 # mcp 2.0 is a breaking major (drops mcp.shared.context.RequestContext and the
 # streamablehttp_client signature), and olano/core/mcp_setup.py breaks on it at
@@ -310,16 +298,6 @@ constraint-dependencies = ["mcp>=1.28.1,<2"]
 # virtualenv use only FileLock/SoftFileLock, which 4.x keeps. Delete this
 # override the day litellm declares filelock 4 support.
 override-dependencies = ["openai>=3,<4", "pillow>=13", "filelock>=4.3.0"]
-
-[tool.uv.sources]
-torch = [
-    { index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
-]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
 
 [project.scripts]
 olano = "olano.cli.main:cli"

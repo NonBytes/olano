@@ -324,9 +324,11 @@ class _RawEncoder:
                 except ImportError as exc:
                     raise ImportError(
                         "The legacy 'hf' embedding backend needs sentence-transformers + torch, "
-                        "which are not installed by default. Run: uv sync --group hf-embeddings "
-                        "(or: uv add sentence-transformers) — or unset LIONCLAW_EMBEDDING_MODEL "
-                        "to use the default fastembed backend."
+                        "which are not installed by default. Run: ./install.sh --hf-embeddings "
+                        "(or, from the repository root: uv pip install --torch-backend cpu "
+                        "-r requirements-hf-embeddings.txt), or unset LIONCLAW_EMBEDDING_MODEL "
+                        "to use the default fastembed backend. Do not `uv add` them: that "
+                        "writes torch into pyproject.toml and uv.lock."
                     ) from exc
                 logger.debug(
                     "Loading sentence-transformers model '%s' on device '%s'",

@@ -396,9 +396,9 @@ MINIMAL=0
 # then a no-op instead of a multi-minute `uv sync` audit. --force-sync (or
 # LIONCLAW_FORCE_SYNC=1) forces a full reinstall.
 FORCE_SYNC="${LIONCLAW_FORCE_SYNC:-0}"
-# Legacy sentence-transformers/torch embedding backend. Default OFF — the default
+# Legacy sentence-transformers/torch embedding backend. Default OFF: the default
 # embedding backend is fastembed (ONNX, torch-free). Opt in with --hf-embeddings
-# to also install the `hf-embeddings` dependency-group (adds ~180 MB CPU torch).
+# to also install requirements-hf-embeddings.txt (adds ~180 MB CPU torch).
 WANT_HF_EMBEDDINGS=0
 # LibreOffice, the one thing that converts between office formats and
 # recalculates spreadsheet formulas. Default ON with a Linux package manager,
@@ -605,23 +605,51 @@ deps_sync() {
     return 1
 }
 
+install_hf_embeddings() {
+    # Opt-in legacy embedding backend: sentence-transformers and CPU torch.
+    # Neither is in pyproject.toml or uv.lock (see the note under
+    # [dependency-groups] there), so `uv sync` never installs them. They go in
+    # on top of the synced environment, from requirements-hf-embeddings.txt.
+    #
+    # The lock's own versions are passed as constraints, so adding the backend
+    # cannot move a package the lock pins. Without them the resolver is free to
+    # upgrade huggingface-hub and tokenizers under the rest of the install.
+    # --torch-backend cpu takes torch from PyTorch's CPU index: PyPI's default
+    # Linux wheel is the CUDA build, about 2 GB of nvidia-* wheels.
+    local pins rc=0
+    pins="$(mktemp)"
+    uv export --frozen --all-extras --no-emit-project --no-hashes -o "$pins" >/dev/null \
+        && uv pip install --python "$REPO_ROOT/.venv" --torch-backend cpu \
+               -c "$pins" -r requirements-hf-embeddings.txt \
+        || rc=$?
+    rm -f "$pins"
+    return "$rc"
+}
+
 step "Installing Python dependencies (this can take a few minutes)"
-# Opt-in legacy embedding backend: --hf-embeddings adds the `hf-embeddings`
-# dependency-group (sentence-transformers + CPU torch). The default (fastembed)
-# is torch-free, so the group is NOT pulled by --all-extras.
-HF_GROUP=()
-if [[ "$WANT_HF_EMBEDDINGS" -eq 1 ]]; then
-    info "Including legacy sentence-transformers/torch embedding backend (--hf-embeddings)"
-    HF_GROUP=(--group hf-embeddings)
-fi
 if [[ "$MINIMAL" -eq 1 ]]; then
     info "Minimal mode: dev tools skipped"
-    deps_sync --python "$PYTHON_BIN" ${HF_GROUP[@]+"${HF_GROUP[@]}"}
+    deps_sync --python "$PYTHON_BIN"
 else
-    deps_sync --python "$PYTHON_BIN" --all-extras --dev ${HF_GROUP[@]+"${HF_GROUP[@]}"} \
-        || deps_sync --python "$PYTHON_BIN" ${HF_GROUP[@]+"${HF_GROUP[@]}"}
+    deps_sync --python "$PYTHON_BIN" --all-extras --dev \
+        || deps_sync --python "$PYTHON_BIN"
 fi
 ok "Python deps installed"
+
+# After the sync, and on every --hf-embeddings run rather than only when the
+# sync ran: `uv sync` removes what the lock does not list, this backend
+# included, and when nothing is missing the install is a quick no-op.
+if [[ "$WANT_HF_EMBEDDINGS" -eq 1 ]]; then
+    info "Adding the legacy sentence-transformers/torch embedding backend (--hf-embeddings)"
+    if install_hf_embeddings; then
+        ok "Legacy embedding backend installed (select it with LIONCLAW_EMBEDDING_MODEL=hf)"
+    else
+        err "Could not install the legacy embedding backend (requirements-hf-embeddings.txt)"
+        info "It needs download.pytorch.org to be reachable. If uv rejected --torch-backend,"
+        info "update uv (uv self update) and run ./install.sh --hf-embeddings again."
+        exit 1
+    fi
+fi
 
 # ── 5. Node.js + npm (always installed; ~70 MB) ───────────────────────────────
 # npx-launched MCP servers (e.g. mcp-remote) need the Node 20+ `File` global;

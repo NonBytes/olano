@@ -94,7 +94,8 @@ in review:
 - **No secrets in the tree.** Credentials resolve through the vault and the
   agent's `config.env`; `.env.example` holds placeholders only.
 - **Keep the default install light.** Don't add `torch` (or anything that pulls
-  it) to the base dependencies.
+  it) to `pyproject.toml`: not to the base dependencies, an extra or a
+  dependency group. Any of those puts it in `uv.lock`.
 - **Only redistributable content under `olano/`.** Everything there ships in
   the public wheel and images, so bundled skills, fonts and assets must carry
   a license that allows that, listed in `THIRD_PARTY_NOTICES.md`.

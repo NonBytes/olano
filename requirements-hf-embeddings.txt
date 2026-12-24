@@ -1,0 +1,28 @@
+# Legacy embedding backend (LIONCLAW_EMBEDDING_MODEL=hf): sentence-transformers
+# on torch. Opt-in. The default backend is fastembed (ONNX, no torch); see
+# olano/memory/embeddings.py.
+#
+# These two are deliberately NOT declared in pyproject.toml. Anything declared
+# there, in any extra or dependency-group, is resolved into uv.lock, and a lock
+# that holds torch makes every lock update read PyTorch's package index.
+#
+# Install on top of the synced environment with
+#
+#     ./install.sh --hf-embeddings
+#
+# or by hand, from the repository root:
+#
+#     uv pip install --torch-backend cpu -r requirements-hf-embeddings.txt
+#
+# `--torch-backend cpu` matters on Linux, where PyPI's default torch wheel is
+# the CUDA build (about 2 GB of nvidia-* wheels). The CPU build is about 180 MB,
+# and the embedding model runs on CPU.
+#
+# `uv sync` removes what the lock does not list, these packages included, so
+# run the command again after one.
+#
+# Ranges, not pins: nothing locks these two any more. The floors are the
+# versions uv.lock last held, and the caps keep a new major version from
+# arriving unreviewed.
+sentence-transformers>=6.3.0,<7
+torch>=2.15.0,<3
