@@ -109,9 +109,78 @@ Two rules are load-bearing. **A stream that already yielded is never retried** â
 otherwise the user gets half an answer twice, which is the same garble the file
 above exists to prevent. And **only two codes retry**: not a
 spent credit balance (retrying delays an honest message), not an unrouted group
-(no retry invents a routing-table entry), not a 401 (the re-enrollment self-heal
-owns it). It lives at the client and not in the graph deliberately â€” re-running a
-turn would re-execute tools and re-write checkpoints.
+(no retry invents a routing-table entry), and not a refused key as such (the
+same key gets the same answer; see the next paragraph for the one case that is
+sent again). It lives at the client and not in the graph deliberately: re-running
+a turn would re-execute tools and re-write checkpoints.
+
+**A refused gateway key is repaired for every running agent, and the refused
+call is sent again once.** A gateway 401 means the key this box presented is no
+longer accepted. The watcher on the model's HTTP clients starts one repair
+thread (`_spawn_self_heal`, one at a time), `_refresh_and_swap` hands every live
+model a key the box already holds, or re-enrolls when the key it holds is the
+one that was refused, and the chat class waits for that repair
+(`_key_repaired`, at most 12 s, ending the moment the key changes) and sends the
+call again only when its key is now a different one, once per call and never
+after output. Before this the repair ran and the turn failed anyway, and on the
+public demo (2026-12-24) one key change cost three agents six failed first
+messages in three minutes. Five things were wrong or missing, and each is easy
+to put back:
+
+- **The registry of live models was empty on every box.** It was a `WeakSet`, a
+  set hashes its members, and the gateway model is a pydantic object, which is
+  unhashable: `add` raised `TypeError` and the `except` written for "not
+  weak-referenceable" swallowed it. `swap_live_models` therefore reached nothing,
+  for a delivered key, a pasted one and a re-enrolled one alike, while every test
+  passed on a plain stand-in object, which hashes. It is a
+  `WeakValueDictionary` keyed by `id(model)` now, and
+  `tests/test_olano_gateway_key_repair.py` builds real models.
+- **The repair reached one model.** It swapped the key into the model whose call
+  was refused, and each agent and subagent has its own. `_apply_key` goes through
+  the registry, and `gateway_key.enroll_gateway_key` pushes a minted key into
+  live models too (`_apply_to_live_models`, looked up in `sys.modules` so storing
+  a key never imports the model stack), which also covers agents that booted on
+  the placeholder before the background enrollment finished.
+- **The one-minute window held back the cheap repair.** It exists because
+  minting rotates the key; handing over a key the box already holds rotates
+  nothing and is never spaced out. Only `refresh_gateway_key` sits behind
+  `_self_heal_due`.
+- **The repair judged by the key the model holds now.** After a repair, a late
+  401 for the old key then read as "the new key is dead" and rotated a key that
+  worked. The watcher reads the refused key off the request
+  (`_presented_key`) and the repair compares against that.
+- **A key issued a moment ago has no budget yet.** The control plane mints
+  every key with a zero budget (fail-closed) and sets the budget once its reply
+  has been flushed, so for a moment the gateway answers the new key with
+  `Budget has been exceeded! ... Current cost: 0.0, Max budget: 0.0` (HTTP 422),
+  which classifies as a spent balance. Sending the refused call again at once
+  therefore swapped "send it again" for a false "out of credits", for the call
+  itself and for the next agent's first call. A spent-balance refusal within
+  `_FRESH_KEY_WINDOW_SECONDS` (60) of `gateway_key.seconds_since_key_issued()`
+  is waited out on `_FRESH_KEY_DELAYS` (15.5 s in all); outside that window it
+  is never retried, as before. Only a run against the real proxy showed this:
+  the first stand-in gateway simply accepted the new key.
+
+The watchers are two module-level functions that name no model, attached once
+per HTTP client. They were a closure per model, and langchain-openai hands every
+model with the same base URL and timeout one cached synchronous client: its hook
+list grew by a closure per build, each closure held its model, and no gateway
+model built in a process was ever freed. The four entry points share one
+decision (`_Attempts`: transient refusal, replaced key, unarmed key, each with
+its own budget, all three off under `LIONCLAW_OLANO_GATEWAY_RETRIES=1`) and
+differ only in how they wait.
+
+Two tests are honest about this, in different ways. The stand-in gateway in that
+test file (a local HTTP server that accepts one key and answers with refusal
+bodies copied from a real proxy) runs in the unit suite: real `ChatOpenAI`
+subclass, real openai SDK, real httpx hooks, real repair thread, with only the
+control plane's enrollment endpoint faked. And `tests/sandbox/run_box.py
+--posture key-loss` runs the real runtime with three agents against the cloud
+repo's local sandbox (the real LiteLLM proxy and the real enrollment route),
+deletes the box's key at the proxy and messages every agent: five of six
+messages failed before the fix, none after, the first one answering in under a
+second. Run it after any change to this path; a stand-in can only replay what
+somebody already knew the gateway does.
 
 `olano_service_unavailable` is the relayed-4xx case above. `network_transient` is
 the other gap: the SDK's connection-error retry covers the request it *makes*,

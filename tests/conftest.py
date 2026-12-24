@@ -443,3 +443,37 @@ def _empty_tool_args_registry():
     if module is not None:
         module._TOOL_ARGS_REGISTRY.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_gateway_key_repair_state():
+    """Start every test with the gateway key repair idle and no key just issued.
+
+    The repair that follows a refused gateway key keeps process-global facts:
+    when it last re-enrolled (it does so at most once a minute), whether one is
+    running, and when the control plane last issued a key (for a minute after
+    that, a spent-balance refusal is waited out instead of raised). A test
+    that enrolls would otherwise close the re-enrollment window for whichever
+    test the xdist worker ran next, and make an unrelated test of a spent
+    balance sit through real waits. Nothing is imported that was never loaded.
+    """
+    import sys
+
+    def _reset() -> None:
+        keys = sys.modules.get("olano.deployment.gateway_key")
+        if keys is not None:
+            keys._key_issued_at = float("-inf")
+        client = sys.modules.get("olano.models.olano_gateway")
+        if client is None:
+            return
+        # A repair a test started in a thread finishes before the next test
+        # reads the keys it writes.
+        client._heal_idle.wait(5)
+        client._heal_idle.set()
+        client._last_self_heal = float("-inf")
+
+    _reset()
+    try:
+        yield
+    finally:
+        _reset()
