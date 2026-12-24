@@ -9,7 +9,7 @@ connect screen, signed in without a password.
 
 | Rule | How the design meets it |
 |---|---|
-| Apple 2.1: a working demo account, or a fully featured demo mode | Try the demo opens a real deployment with real agents, signed in; every screen works. The review notes also give a manual sign-in as a fallback. |
+| Apple 2.1: a working demo account, or a fully featured demo mode | Try the demo opens a real deployment with real agents, signed in. Every screen opens; Cortex and Inbox are empty there, because the demo runs no background work (section 2), and the review notes say so and say what both show on a real deployment. The review notes also give a manual sign-in as a fallback. |
 | Apple 2.3.1: no hidden or undocumented features, nothing switched on after review | The entry is visible to everyone, always, in the reviewed build. The remote config can only **hide** the entry or **move** it to another demo deployment; it carries no feature flags (`src/appConfig.ts` parses nothing else, and both repositories have a test pinning the shape). |
 | Apple 1.2: user-generated content between strangers needs safeguards | Each visitor gets a member account of their own (`visitor-<hex>@demo.invalid`) that sees only the conversations it started: the thread list, search, a direct read and the live stream all hold it to its own (`demo_access.scopes_threads`). The runtime deletes each visitor account with its conversations after a day. What stays shared (the agents' memory and workspace) is hardened below and reset by hand (section 3). |
 | Google Play: App access instructions for login-gated apps | "Tap Try the demo" needs no credentials; the manual sign-in is also given. |
@@ -40,6 +40,11 @@ Connect and Play Console (both private to the reviewers) and in the team's
 password manager, never in this repository.
 
 ## 1. Provision the demo deployment
+
+**Status: done.** `https://demo.olano.run` has been up since 2026-12-02 and
+answers `GET /api/status`. The steps below are the record of how it is set
+up, and the procedure for a rebuild or a move (section 6); step 7 is the
+check to repeat before every submission.
 
 1. Create a managed deployment in the Olano console for an Olano-owned
    organization (not a customer's), named so its address is
@@ -104,7 +109,10 @@ The demo is public. Assume anyone will try anything.
   otherwise ask an agent to add an hourly heartbeat task). The demo
   deployment's signed settings also carry `features.cortex: false`. An agent
   an administrator explicitly switches on still runs, so do not. Scheduled
-  tasks: none.
+  tasks: none. What a visitor sees as a result: the Cortex and Inbox tabs
+  open and are empty (no Cortex items, no approvals, no alerts). That is
+  intended: `REVIEW_NOTES.md` tells the reviewers, and `SCREENSHOTS.md` marks
+  the shots that cannot be taken on the demo.
 - **Shared memory.** Turn self-learning off on the demo agents (otherwise one
   visitor's words reach another's replies through MEMORY.md), and keep the
   agents' instructions telling them not to store visitor details.
@@ -202,8 +210,8 @@ To move the demo (a new box, a new name), stand up the new box, set
 
 ## Decisions for the product owner
 
-- The demo box's address (default `demo.olano.run`) and the organization that
-  owns it.
+- The organization that owns the demo box. Its address is settled:
+  `demo.olano.run`, live since 2026-12-02.
 - Who owns the template account, its password and the shared-state reset job.
 - The model the demo agents run on and the monthly credit cap.
 - Whether the demo stays visible after launch (recommended: yes).

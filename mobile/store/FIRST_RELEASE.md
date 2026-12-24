@@ -9,20 +9,24 @@ checklist; this file is the same journey in order, with the exact pages.
 Where a step stores a secret, keep the original file and its passwords in the
 team's password manager. Never paste one into a chat, an issue or a commit.
 
-Rough timing: Apple's organization enrollment can take one to two weeks
-(D-U-N-S), Google's a few days. Start A, B, C1 and D1 on day one.
+Rough timing: both developer accounts already exist, so nothing here waits
+on an enrollment. What can still take days is on Apple's and Google's side:
+correcting the legal name on an account, verifying the trader declaration
+(C1 and D1), and the reviews themselves. Start with C1 and D1.
 
 ---
 
-## A. Merge, deploy, check (about 30 minutes)
+## A. Check what is already live (about 15 minutes)
 
-1. **Cloud repository.** Open the pull request for branch
-   `claude/ecstatic-franklin-0cjvfq` in `olano-ai/cloud`, read it, merge it.
-   It adds the olano.ai pages (`/app-terms`, `/support`, `/account-deletion`,
-   the app section of `/privacy.html`), the report endpoint and migration
-   `0112_mobile_content_reports` (applied by the deploy's migrate job).
-   https://github.com/olano-ai/cloud/pulls
-2. **Read the legal pages once they are live**, and have whoever owns legal
+Nothing is left to merge. The branch this file used to ask you to merge is
+in `main` in both repositories (in `olano-ai/olano` since 2026-12-02), and
+what it added is deployed: step 3 checks it.
+
+1. **Cloud repository.** Already merged and deployed: the olano.ai pages
+   (`/app-terms`, `/support`, `/account-deletion`, the app section of
+   `/privacy.html`), the report endpoint and migration
+   `0112_mobile_content_reports`. Nothing to do; step 3 is the check.
+2. **Read the legal pages** (they are live), and have whoever owns legal
    matters read them too. Commitments they make on Olano's behalf:
    - https://olano.ai/app-terms: reports about deployments Olano runs are
      acted on **within 24 hours** (Apple expects a prompt response for apps
@@ -44,56 +48,83 @@ Rough timing: Apple's organization enrollment can take one to two weeks
    https://resend.com/domains (look for olano.ai with status *Verified*). To
    see stored reports without email: Supabase, Table editor,
    `mobile_content_reports`.
-5. **Olano repository.** Merge the pull request for the same branch in
-   `olano-ai/olano`: https://github.com/olano-ai/olano/pulls. The two build
-   workflows can only be started from the Actions tab once they are on `main`.
+5. **Olano repository.** Already merged: both build workflows are on `main`
+   and can be started from the Actions tab (C6 and D5). Nothing to do.
 
 ## B. The demo deployment (the review depends on it)
 
-Today `demo.olano.run` does not exist, while every installed app offers
-**Try the demo**. Apple and Google reviewers use it to get in; without it the
-app is rejected. Full procedure: `DEMO.md`, sections 1 and 2. In short:
+`https://demo.olano.run` exists: it has been up since 2026-12-02 and answers
+`GET /api/status`. Every installed app offers **Try the demo**, and Apple and
+Google reviewers use it to get in; if it is down during a review the app is
+rejected. So this section is a check, not a build. If the box ever has to be
+rebuilt or moved, the full procedure is `DEMO.md`, sections 1, 2 and 6.
 
-1. https://cloud.olano.ai: sign in with an Olano-owned organization (not a
-   customer's) and create a managed deployment named `demo`, so its address is
-   `https://demo.olano.run`. Smallest size that runs three agents.
-2. Open https://demo.olano.run and finish first-run setup with a team-owned
-   **admin** account (for example `mobile-demo@olano.ai`). Never hand it out.
-3. Create three agents from the catalog (a research analyst, a writer, a
-   scheduler) with names, avatars, a description and one example
-   conversation each. Put them on an inexpensive model.
-4. Users: add `demo@olano.run`, name "Demo", role **Member** (never Admin), a
-   long random password (password manager, entry "Olano demo template"). Grant
-   it the three agents.
-5. Hardening from `DEMO.md` section 2: a monthly credit cap with alerts at 50 %
-   and 80 %, no connectors, MCP servers, messengers, email, webhooks or
-   external access, browser control off.
-6. Founder console, **Mobile demo**: **Try the demo** on, check the three
-   visitor limits, save. The box picks it up on its next settings poll (about
-   15 minutes).
-7. Check:
+1. It answers:
+   ```
+   curl -s https://demo.olano.run/api/status | head -c 60
+   ```
+   Expect it to start with `{"status":"running"`.
+2. **Try the demo** signs a visitor in:
    ```
    curl -si -X POST https://demo.olano.run/api/auth/demo | head -5
    ```
-   Expect `200` and a `Set-Cookie` line.
-8. On your phone: Settings, Switch deployment, **Try the demo**, then
+   Expect `200` and a `Set-Cookie` line. Run it once, not in a loop: each
+   call creates a visitor account (the box deletes it after a day) and counts
+   toward the daily limit per network address.
+3. Sign in at https://demo.olano.run with the team-owned **admin** account
+   (never hand it out) and check that it still looks the way a reviewer
+   should find it:
+   - the sample agents have names, avatars, a description and an inexpensive
+     model;
+   - Users: the template `demo@olano.run` is a **Member** (never Admin) and
+     is granted those agents;
+   - the hardening from `DEMO.md` section 2 holds: a monthly credit cap with
+     alerts at 50 % and 80 %, no connectors, MCP servers, messengers, email,
+     webhooks or external access, browser control off.
+4. Founder console, **Mobile demo**: **Try the demo** is on and the three
+   visitor limits are set.
+5. On your phone: Settings, Switch deployment, **Try the demo**, then
    **Agree and continue**: you land on the demo's agents.
 
-Until step 7 passes you can hide the button with the same **Mobile demo**
-switch. Turn it back on before submitting.
+What a reviewer finds there: the **Cortex and Inbox tabs open but are
+empty**, by design. The demo box runs no heartbeat and no Cortex (`DEMO.md`,
+section 2, "No background work"), so a visitor has no Cortex items, no
+approvals and no alerts. `REVIEW_NOTES.md` tells the reviewers so and says
+what both tabs show on a real deployment. Do not "fix" it by switching
+background work on: that would spend the demo's credits outside every
+visitor limit.
+
+If the demo ever has to go dark, hide the button with the same **Mobile
+demo** switch. Turn it back on before submitting.
 
 ## C. Apple
 
-### C1. Developer Program for the company (once; can take 1 to 2 weeks)
+### C1. Confirm the Developer Program account (it already exists)
 
-1. Get or look up the company's D-U-N-S number:
-   https://developer.apple.com/enroll/duns-lookup/
-2. Enroll as an **Organization** (seller shown as Olano, not a person),
-   USD 99 a year: https://developer.apple.com/programs/enroll/
-3. When approved, note the **Team ID**: https://developer.apple.com/account,
-   Membership details.
+Olano is already enrolled in the Apple Developer Program, so there is
+nothing to enroll in or pay for here. Confirm three things:
 
-### C2. Identifiers (once)
+1. https://developer.apple.com/account, Membership details: the account is
+   an **Organization** (not an Individual), under the company's **current**
+   legal name, the one on https://olano.ai/app-terms. The App Store shows
+   that name as the seller. An account opened before a company changed its
+   name keeps the old one until Apple updates it: the Account Holder asks
+   through https://developer.apple.com/contact/, and Apple checks the name
+   against the company's D-U-N-S record, so that record has to show the new
+   name first. This is the one step in C1 that can take days.
+2. Note the **Team ID** on the same page.
+3. **EU Digital Services Act trader declaration.** Apple asks for it when a
+   new app is submitted, and an app without it is not offered in the EU.
+   https://appstoreconnect.apple.com, **Business**, Agreements, Compliance,
+   **Digital Services Act**: declare the company as a trader (it distributes
+   the app as part of its business) and give the contact details Apple asks
+   for. They are shown on the app's App Store page in the EU, so use the
+   company's registered address, the company's business phone number and
+   support@olano.ai, never a personal number. Type the address and the
+   phone number into App Store Connect only; neither belongs in this
+   repository.
+
+### C2. Identifiers and one test device (once)
 
 https://developer.apple.com/account/resources/identifiers/list
 
@@ -103,9 +134,17 @@ https://developer.apple.com/account/resources/identifiers/list
    *Configure*, tick `group.ai.olano.app`).
 3. The same for `ai.olano.app.share` (description "Olano Share") and
    `ai.olano.app.widgets` ("Olano Widgets"), each with **App Groups** only.
-
-(Automatic signing would create these on the first build, but doing it by hand
-avoids a failed first run.)
+   (Automatic signing would create these identifiers on the first build, but
+   doing it by hand avoids a failed first run.)
+4. **Register one test device**, before the first `Mobile TestFlight` run
+   (C6): https://developer.apple.com/account/resources/devices/list, "+",
+   platform iOS, any name, and the UDID of one iPhone the team owns. To read
+   the UDID, connect the iPhone to a Mac: in Finder, click the line under the
+   phone's name until it shows the UDID; or in Xcode, Window, Devices and
+   Simulators, "Identifier". Automatic signing in
+   `.github/workflows/mobile-testflight.yml` can fail with "Your team has no
+   devices from which to generate a provisioning profile" when the team has
+   none. One device is enough.
 
 ### C3. Push key for the cloud relay (once)
 
@@ -147,16 +186,21 @@ Then, in the app:
   exactly as `COMPLIANCE.md`; License Agreement left at Apple's standard EULA.
 - **App Privacy**: privacy policy URL `https://olano.ai/privacy.html`, then
   the data types exactly as `PRIVACY.md`, and *Publish*.
-- **Pricing and Availability**: Free; countries where Olano is offered
-  (leave China out).
+- **Pricing and Availability**: Free; countries where Olano is offered.
+  **Leave China mainland out**: since 2026-11-16 App Store Connect asks AI
+  chat apps offered in China mainland for filing numbers from China's
+  regulator. Hong Kong, Macau and Taiwan are separate entries in the list
+  and are not affected.
 
 ### C6. Build and TestFlight
 
 1. https://github.com/olano-ai/olano/actions/workflows/mobile-testflight.yml,
    *Run workflow*, branch `main`. About 20 minutes; then Apple processes the
    build for 10 to 30 minutes and emails you.
-2. If it fails, open the run, download the `testflight-logs` artifact and send
-   me the error.
+2. If it fails, open the run and download the `testflight-logs` artifact.
+   "Your team has no devices from which to generate a provisioning profile"
+   means no device is registered yet: do C2 step 4 and run the workflow
+   again. For anything else, send me the error.
 3. https://appstoreconnect.apple.com/apps, Olano, **TestFlight**, *Internal
    Testing*, "+", add yourself and the team. Install with the TestFlight app
    on your iPhone (App Store: "TestFlight").
@@ -169,15 +213,19 @@ Then, in the app:
 
 ### C7. Screenshots (a Mac with Xcode)
 
-Required: iPhone 6.9" (1320 x 2868) and, because the app runs on iPad, iPad
-13" (2064 x 2752). Shot list and captions: `SCREENSHOTS.md`. On a Mac:
+Three sets: iPhone 6.9" (1320 x 2868), iPhone 6.3" (1206 x 2622) and,
+because the app runs on iPad, iPad 13" (2064 x 2752). Shot list and captions:
+`SCREENSHOTS.md`. On a Mac:
 ```
 cd mobile && npm ci && npm run sync:ios && npx cap run ios   # pick "iPhone 17 Pro Max"
 xcrun simctl status_bar booted override --time 9:41 --batteryLevel 100 --cellularBars 4
 xcrun simctl io booted screenshot 01-conversation.png
 ```
-Take them on the demo deployment so nothing real appears. Repeat with the iPad
-Pro 13-inch simulator.
+Repeat with the iPhone 17 Pro simulator (the 6.3" set) and the iPad Pro
+13-inch simulator. Take them on the demo deployment so nothing real appears.
+The exception: the shots that need an approval card, a Cortex list or Inbox
+items are not possible on the public demo, where all three are empty.
+`SCREENSHOTS.md` marks them and says what to do instead.
 
 ### C8. Submit
 
@@ -191,16 +239,27 @@ https://appstoreconnect.apple.com/apps, Olano, the 1.0 version page:
    "App Store review notes" block in `REVIEW_NOTES.md`, with the password
    filled in.
 4. Version Release: **Manually release this version**.
-5. *Add for Review*, *Submit*. While in review keep the demo up and do not
-   change `MOBILE_DEMO_*` on the cloud.
+5. *Add for Review*, *Submit*. If App Store Connect stops here and asks for
+   the Digital Services Act declaration, finish C1 step 3 first. While in
+   review keep the demo up and do not change `MOBILE_DEMO_*` on the cloud.
 
 ## D. Google Play
 
-### D1. Play Console for the company (once; a few days)
+### D1. Confirm the Play Console account (it already exists)
 
-https://play.google.com/console/signup: choose **Organization**, D-U-N-S
-number, USD 25 once. An organization account skips the 12-tester, 14-day
-closed test that personal accounts need.
+Olano already has its Google Play Console developer account, so there is
+nothing to sign up or pay for here. In https://play.google.com/console, on
+the developer account's **Account details** page, confirm two things:
+
+1. The account type is **Organization**, under the company's current legal
+   name (the one on https://olano.ai/app-terms). An organization account
+   skips the 12-tester, 14-day closed test that personal accounts need.
+2. **EU Digital Services Act trader declaration**: Google asks for it on the
+   same Account details page. Declare the company as a trader and verify the
+   contact details Google asks for. Google shows them on the app's listing,
+   so the rule from C1 step 3 applies: the company's registered address, the
+   company's business phone number and support@olano.ai, never a personal
+   number.
 
 ### D2. Firebase, for Android notifications (once)
 
@@ -252,11 +311,13 @@ dashboard's *Set up your app* list:
   over; news, government, financial, health: No; **Data safety** exactly as
   `PRIVACY.md`, with the deletion URL `https://olano.ai/account-deletion`;
   advertising ID: No.
-- **Main store listing**: short and full description from `LISTING.md`, the
-  icon `mobile/store/graphics/play-icon-512.png`, the feature graphic
-  `mobile/store/graphics/play-feature-1024x500.png`, 2 to 8 phone
-  screenshots (an Android emulator in Android Studio, Pixel 9 Pro:
-  `adb exec-out screencap -p > 01.png`).
+- **Main store listing**: short and full description from `LISTING.md`
+  (Google Play has its own full description there; do not paste the App
+  Store's), the icon `mobile/store/graphics/play-icon-512.png`, the feature
+  graphic `mobile/store/graphics/play-feature-1024x500.png`, 2 to 8 phone
+  screenshots, each side 320 to 3840 px and the long side at most 2.3 times
+  the short side (an Android emulator in Android Studio, Pixel 9 Pro:
+  `adb exec-out screencap -p > 01.png`; which shots: `SCREENSHOTS.md`).
 - **Store settings**: category Productivity, email support@olano.ai, website
   https://olano.ai.
 

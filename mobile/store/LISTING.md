@@ -77,15 +77,46 @@ listing whose privacy policy or support page does not load.
 
 > Chat with and approve the work of the AI agents on your Olano deployment.
 
-**Full description** (4000): the App Store description above, unchanged except
-"Face ID" becomes "your fingerprint or face", "Siri and Shortcuts" and the
-widgets paragraph are replaced by:
+**Full description** (4000): Google Play has its own text, written out here
+in full. It is not the App Store description with a few words swapped,
+because some App Store lines are only true on iPhone:
 
+- On Android a voice note is not turned into text on the phone: the recording
+  goes to the deployment, which transcribes it (`src/native/speech.ts`). The
+  phone itself does dictation and reading aloud.
+- Android has no widgets, no Siri, no Control Center controls and no Action
+  button support yet. Launcher shortcuts and sharing take their place.
+- The app lock uses the phone's fingerprint or face unlock, not Face ID.
+
+The Play listing must not promise what the Android app does not do. When the
+App Store description changes, carry the change over here by hand and keep
+those lines out.
+
+> Olano puts the AI agents that work for you on your phone. Each agent has its own role, tools and memory, runs on your Olano deployment, and keeps working when you close the app: Olano tells you when a reply lands or when an agent needs your approval.
+>
+> CHAT WITH YOUR AGENTS
+> - Streamed replies, with every step the agent takes and the plan it follows.
+> - Send photos from the camera or your library, documents and files.
+> - Voice notes, held or tapped to record; dictate a message, and hear replies read aloud.
+> - Pick the model and the reasoning level per conversation.
+> - Group chats where several agents answer, each under its own name.
+>
+> STAY IN CONTROL
+> - Approve or decline an agent's action from the conversation, the Inbox or a notification.
+> - Watch an agent use its browser live, and take over when it asks for help.
+> - Cortex: every idea, prototype and project your agents are developing, with their ratings; promote, discard or talk an item over.
+> - Scheduled tasks, alerts and your deployment's credits and usage.
+>
+> MADE FOR YOUR PHONE
+> - Native navigation, light and dark themes, haptics, and an app lock with your fingerprint or face.
 > - Launcher shortcuts to talk to your favourite agents.
 > - Share a link, photo, file or text from any app to an agent.
-
-(Android has no widgets, Siri or Action button support yet; the Play listing
-must not promise them.)
+>
+> YOUR DEPLOYMENT, YOUR DATA
+> Olano connects only to your own Olano deployment, at the address you open its dashboard with, and signs in with the same account. Photos are sent without location data. There are no ads, no analytics and no tracking.
+>
+> NO DEPLOYMENT YET?
+> Tap Try the demo on the first screen to open a demo with sample agents, already signed in. Create your own deployment at olano.ai.
 
 **Release notes** (first release):
 

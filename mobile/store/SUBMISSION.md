@@ -12,7 +12,7 @@ demo).
 
 ## 0. Before either store
 
-- [ ] Decide the open points: the demo box's address and owner, the demo's
+- [ ] Decide the open points: the demo box's owner, the demo's
       model and credit cap (`DEMO.md`, end); keep iPad or not
       (`SCREENSHOTS.md`); the age rating (`COMPLIANCE.md`); confirm the
       privacy reading in `PRIVACY.md` with whoever owns the privacy policy.
@@ -20,9 +20,12 @@ demo).
       and the cloud web app that serves `/api/v1/mobile/config` is deployed.
       Check: `curl -s https://cloud.olano.ai/api/v1/mobile/config` shows
       `"enabled": true` and the demo URL.
-- [ ] The demo deployment is provisioned and hardened (`DEMO.md` sections 1
-      and 2) and `curl -si -X POST https://demo.olano.run/api/auth/demo`
-      answers 200.
+- [ ] The demo deployment (`https://demo.olano.run`, up since 2026-12-02) is
+      still running and still hardened (`DEMO.md` section 2):
+      `curl -s https://demo.olano.run/api/status` shows `"status":"running"`
+      and `curl -si -X POST https://demo.olano.run/api/auth/demo` answers 200.
+      Its Cortex and Inbox tabs are empty by design (no background work runs
+      there); `REVIEW_NOTES.md` tells the reviewers so.
 - [ ] https://olano.ai/privacy.html (with its "The Olano app" section),
       https://olano.ai/app-terms, https://olano.ai/support and
       https://olano.ai/account-deletion load, and
@@ -45,8 +48,21 @@ demo).
 
 ### 1.1 Account and identifiers (once)
 
-- [ ] Apple Developer Program membership for the company (an Organization
-      account, D-U-N-S number), so the seller shown is "Olano", not a person.
+- [ ] The company's Apple Developer Program account already exists (nothing
+      to enroll in or pay for). Confirm it is an **Organization** under the
+      company's current legal name: the App Store shows that name as the
+      seller, and an account opened before a change of company name keeps the
+      old one until Apple updates it.
+- [ ] EU Digital Services Act trader declaration: App Store Connect,
+      Business, Agreements, Compliance, Digital Services Act. Apple asks for
+      it when a new app is submitted. The contact details given there are
+      shown on the app's page in the EU, so use the company's address,
+      business phone number and support email, never a personal number.
+- [ ] One test device registered in Certificates, Identifiers & Profiles,
+      Devices, before the first **Mobile TestFlight** run. Automatic signing
+      in `.github/workflows/mobile-testflight.yml` can fail with "Your team
+      has no devices from which to generate a provisioning profile" when the
+      team has none.
 - [ ] In Certificates, Identifiers & Profiles, Identifiers (automatic signing
       registers these on the first archive, but check):
   - `ai.olano.app`: capabilities **Push Notifications**, **App Groups**
@@ -76,8 +92,11 @@ demo).
       privacy policy URL.
 - [ ] App Privacy: answer exactly as `PRIVACY.md`, then Publish.
 - [ ] Pricing and Availability: Free; all countries where the service is
-      offered (check local AI and data rules before adding, for example
-      China needs a separate filing and is best left out).
+      offered, except China mainland: since 2026-11-16 App Store Connect asks
+      AI chat apps offered in China mainland for filing numbers from China's
+      regulator. Hong Kong, Macau and Taiwan are separate entries in the list
+      and are not affected. Check local AI and data rules before adding any
+      other country that was left out.
 
 ### 1.3 A build
 
@@ -86,7 +105,9 @@ demo).
       numbers the build `100 + run number` and uploads. Wait for Apple's
       processing email (10 to 30 minutes).
 - [ ] If the archive fails on capabilities, add them under Identifiers (1.1)
-      and run again; the workflow log is kept as an artifact on failure.
+      and run again; if it fails with "Your team has no devices from which to
+      generate a provisioning profile", register one test device (1.1) and
+      run again. The workflow log is kept as an artifact on failure.
 - [ ] Without the workflow, on a Mac: `cd mobile && npm ci && npm run sync:ios`,
       open `ios/App/App.xcodeproj`, scheme App, Any iOS Device, Product,
       Archive, Distribute App, App Store Connect, Upload.
@@ -107,8 +128,9 @@ demo).
 
 ### 1.5 Submit for review
 
-- [ ] Version page: screenshots (6.9" iPhone, 13" iPad), promotional text,
-      description, keywords, support and marketing URLs, What's New
+- [ ] Version page: screenshots (6.9" and 6.3" iPhone, 13" iPad),
+      promotional text, description, keywords, support and marketing URLs,
+      What's New
       (`LISTING.md`, `SCREENSHOTS.md`).
 - [ ] Build: the TestFlight build tested above.
 - [ ] App Review Information: contact; **Sign-in required** checked with
@@ -122,10 +144,16 @@ demo).
 
 ### 2.1 Account (once)
 
-- [ ] A Google Play Console **organization** account for the company
-      (D-U-N-S verified). A personal account created after November 2023
-      must run a closed test with at least 12 testers for 14 days before it
-      can publish to production; an organization account is exempt.
+- [ ] The company's Google Play Console account already exists (nothing to
+      sign up or pay for). Confirm in its account details that it is an
+      **Organization** account under the company's current legal name. A
+      personal account created after November 2023 must run a closed test
+      with at least 12 testers for 14 days before it can publish to
+      production; an organization account is exempt.
+- [ ] EU Digital Services Act trader declaration, in the same Play Console
+      account details. The same rule as on Apple's side: the company's
+      address, business phone number and support email, never a personal
+      number.
 - [ ] Firebase project with an Android app `ai.olano.app`; download
       `google-services.json` into `mobile/android/app/` on the build machine
       only (git-ignored). Without it the release has no push. The cloud relay
@@ -168,8 +196,9 @@ demo).
       demo credentials), ads (no), content rating (IARC), target audience
       (18+), news (no), data safety, government (no), financial features
       (none), health (none), advertising ID (no), account deletion URL.
-- [ ] Main store listing: short and full description, icon 512, feature
-      graphic 1024 x 500, phone screenshots (`LISTING.md`, `SCREENSHOTS.md`).
+- [ ] Main store listing: short and full description (Google Play has its
+      own full description in `LISTING.md`, not the App Store's), icon 512,
+      feature graphic 1024 x 500, 2 to 8 phone screenshots (`SCREENSHOTS.md`).
 - [ ] Store settings: category Productivity, contact email and website.
 
 ### 2.5 Testing tracks, then production
