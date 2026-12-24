@@ -45,7 +45,7 @@ waiver uses; the aliases are the same advisory in other databases.
 `.github/workflows/ci.yml` and `make audit` disagree, so none of them can
 outlive the others.
 
-Last reviewed: 2026-11-02.
+Last reviewed: 2026-12-24.
 
 ### chromadb (locked at 1.5.9)
 
@@ -79,7 +79,7 @@ tool-call argument strings, and never passes a schema, so the vulnerable schema
 resolution never runs.
 
 **What lifts it.** The bug is fixed in json-repair 0.60.1, but `langchain-qwq`
-requires json-repair below 0.54.0, and 0.3.5 (its latest release) still does.
+requires json-repair below 0.54.0, and 0.4.0 (its latest release) still does.
 A `langchain-qwq` release that lifts that cap.
 
 ### oauthlib (locked at 3.3.1)
@@ -108,6 +108,28 @@ declared constraint to fix code Olano never runs, so we wait.
 It is waived in advance so that CI does not fail on an unreachable path the
 day `pip-audit`'s feed picks it up.
 
+### pillow (locked at 13.0.0)
+
+| Advisory | Also known as | Severity | What it is |
+|---|---|---|---|
+| `CVE-2026-137940` | GHSA-rr9w-vmjp-9cg9 | Moderate | `ImageMath` integer division and modulo do not guard against `INT32_MIN` divided by `-1`, which raises a hardware exception and kills the process |
+
+**Why Olano is not affected.** The bug is in `PIL.ImageMath` and in
+`_imagingmath`, the C module behind it. Opening a crafted TIFF is not enough to
+trigger it: a caller must then run an `ImageMath` division or modulo on the
+image. Olano never imports `ImageMath`. Its image code
+(`olano/runtime/avatar_media.py`, `olano/runtime/routes/avatar.py`,
+`olano/sprites/processing.py`, `olano/browser/plain_check.py` and the built-in
+`slack-gif-creator` skill) uses `Image`, `ImageOps`, `ImageDraw` and
+`ImageFont` only. Nothing installed with Olano imports it either: the two
+packages that depend on pillow, `fastembed` and `python-pptx`, do not, a search
+of every installed package finds no other user, and inside pillow only
+`ImageMath.py` itself loads `_imagingmath`.
+
+**What lifts it.** Pillow 13.1.0, which pillow's own advisory names as the
+patched release. It is not on PyPI yet; 13.0.0 is the latest. `pyproject.toml`
+already forces `pillow>=13`, so the fix will be an ordinary lock bump.
+
 ### Adding or removing an entry
 
 1. If a fixed release is installable, bump to it. Do not add an entry.
@@ -131,7 +153,7 @@ waiver. An entry here is reviewed every week until it can be removed, and the
 fix is taken the day it ships. `tests/test_audit_waivers_in_sync.py` checks
 this list together with the one above.
 
-Last reviewed: 2026-12-11.
+Last reviewed: 2026-12-24.
 
 ### orjson (locked at 3.11.7)
 
