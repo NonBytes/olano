@@ -19,7 +19,15 @@ const need = (ok, message) => {
 };
 
 const pbxproj = read("ios/App/App.xcodeproj/project.pbxproj");
+// Sharing files and widget data requires the same registered group in every
+// Release entitlement and in both Swift targets that open the container.
+const appGroup = "group.ai.olano.mobile";
+need(read("ios/App/App/Shared/OlanoShared.swift").includes(`static let id = "${appGroup}"`), "App and widget must use the registered App Group");
+need(read("ios/App/ShareExtension/ShareViewController.swift").includes(`static let appGroup = "${appGroup}"`), "ShareExtension must write to the registered App Group");
 for (const target of ["App", "ShareExtension", "OlanoWidgets"]) {
+  const entitlements = read(`ios/App/${target}/${target}.entitlements`);
+  const groups = /<key>com\.apple\.security\.application-groups<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(entitlements)?.[1];
+  need(groups?.includes(`<string>${appGroup}</string>`), `${target}: missing App Group ${appGroup}`);
   let manifest = "";
   try {
     manifest = read(`ios/App/${target}/PrivacyInfo.xcprivacy`);

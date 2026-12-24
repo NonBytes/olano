@@ -25,10 +25,8 @@ name: Mobile TestFlight
 # appears in the list after the first run of this workflow registers it, or
 # register it yourself under Certificates, Identifiers & Profiles, with the
 # Push Notifications and App Groups capabilities), any SKU. Uploads to a bundle
-# ID without an app record are rejected. The share extension,
-# ai.olano.app.share, and the App Group both share, group.ai.olano.app, are
-# registered by automatic signing; if an archive fails on the group, create it
-# under Identifiers, App Groups, and run again.
+# ID without an app record are rejected. Link the app, ai.olano.app.share and
+# ai.olano.app.widgets to group.ai.olano.mobile under Identifiers, App Groups.
 #
 # The build number is this workflow's run number plus an offset, so every run
 # uploads a build App Store Connect has not seen; the version is
