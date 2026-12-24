@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 /// gets it and puts it in that agent's composer, unsent. If the phone does not
 /// let the app open from here, the share waits until Olano is next opened.
 final class ShareViewController: UIViewController {
-    nonisolated static let appGroup = "group.ai.olano.app"
+    nonisolated static let appGroup = "group.ai.olano.mobile"
 
     private let status = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)

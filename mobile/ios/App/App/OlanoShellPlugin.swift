@@ -208,7 +208,7 @@ public class OlanoShellPlugin: CAPPlugin, CAPBridgedPlugin {
             var texts: [String] = []
             var files: [[String: Any]] = []
             let manager = FileManager.default
-            if let group = manager.containerURL(forSecurityApplicationGroupIdentifier: "group.ai.olano.app") {
+            if let group = manager.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id) {
                 let shared = group.appendingPathComponent("Shared", isDirectory: true)
                 let folders = (try? manager.contentsOfDirectory(at: shared, includingPropertiesForKeys: [.creationDateKey])) ?? []
                 let ordered = folders.sorted {

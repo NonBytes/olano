@@ -128,10 +128,10 @@ nothing to enroll in or pay for here. Confirm three things:
 
 https://developer.apple.com/account/resources/identifiers/list
 
-1. "+", **App Groups**, identifier `group.ai.olano.app`.
+1. "+", **App Groups**, identifier `group.ai.olano.mobile`.
 2. "+", **App IDs**, App, Bundle ID (explicit) `ai.olano.app`, description
    "Olano". Capabilities: **Push Notifications** and **App Groups** (then
-   *Configure*, tick `group.ai.olano.app`).
+   *Configure*, tick `group.ai.olano.mobile`).
 3. The same for `ai.olano.app.share` (description "Olano Share") and
    `ai.olano.app.widgets` ("Olano Widgets"), each with **App Groups** only.
    (Automatic signing would create these identifiers on the first build, but

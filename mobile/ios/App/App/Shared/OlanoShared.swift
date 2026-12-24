@@ -30,7 +30,7 @@ import WidgetKit
 /// which without an App Group is the process's own UserDefaults.
 
 enum AppGroup {
-    static let id = "group.ai.olano.app"
+    static let id = "group.ai.olano.mobile"
 
     /// The shared defaults, or the process's own when there is no App Group.
     static var defaults: UserDefaults {
