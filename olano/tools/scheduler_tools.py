@@ -544,7 +544,7 @@ def scheduler_search(
     from olano.tools.talk_to import current_agent
 
     if embed_text is None:
-        return "Error: sentence-transformers not installed. Run: uv add sentence-transformers"
+        return "Error: semantic search is unavailable: the embedding helpers failed to import."
     try:
         query_vec = embed_text(query)
     except Exception as e:

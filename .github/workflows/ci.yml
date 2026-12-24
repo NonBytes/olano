@@ -217,8 +217,8 @@ jobs:
       # was a silent no-op — `uv run pip audit` (pip has no such subcommand)
       # with stderr discarded and an || fallback that always echoed "skipping".
       # This one has teeth: --frozen exports the lock's default install (base
-      # deps + dev group — matching what CI installs and what ships; the
-      # opt-in hf-embeddings group is not covered), --no-deps/--disable-pip
+      # deps + dev group, matching what CI installs and what ships; the opt-in
+      # legacy embedding backend is not in the lock), --no-deps/--disable-pip
       # keep it pure-metadata, and uvx isolates pip-audit from the project env.
       - name: Dependency audit (pip-audit against uv.lock)
         run: |

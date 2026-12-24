@@ -148,8 +148,9 @@ WORKDIR /app
 # --locked (not --frozen): a pyproject edit that was not followed by `uv lock`
 # fails the build loudly here instead of silently shipping the lock's old pins.
 # CI's `uv lock --check` step catches the same drift on the PR first.
-# --no-dev: the image ships the base install only, never the dev group (this is
-# also what keeps the opt-in hf-embeddings group — torch — out of the image).
+# --no-dev: the image ships the base install only, never the dev group. torch
+# is not in the lock at all: the opt-in legacy embedding backend lives in
+# requirements-hf-embeddings.txt, which the image never installs.
 # --extra postgres: Docker/cloud deploys default to the Postgres checkpoint
 # backend; the extra is a no-op alias today (psycopg ships in the base install)
 # and stays named so that stops being true without touching this file.
