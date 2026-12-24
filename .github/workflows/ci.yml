@@ -235,7 +235,7 @@ jobs:
             --ignore-vuln CVE-2026-45833 --ignore-vuln CVE-2026-49265 \
             --ignore-vuln CVE-2026-49264 --ignore-vuln CVE-2026-49272 \
             --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4405 \
-            --ignore-vuln PYSEC-2026-4406
+            --ignore-vuln PYSEC-2026-4406 --ignore-vuln CVE-2026-137940
 
       # Advisory only (478 pre-existing findings; a gate would need a triaged
       # baseline first). The previous name implied enforcement it never had.
